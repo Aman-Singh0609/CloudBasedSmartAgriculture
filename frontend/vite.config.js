@@ -23,6 +23,20 @@ export default defineConfig({
     // strict Content-Security-Policy (no inline code) holds.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
+    target: "es2022",
+    // three.js (WebGL renderer) is ~580 kB on its own; it is loaded lazily, only
+    // on pages that show the 3D scene, so it never blocks the first paint.
+    chunkSizeWarningLimit: 650,
+    rolldownOptions: {
+      output: {
+        // React and the router change rarely: keep them in their own long-cached file.
+        advancedChunks: {
+          groups: [
+            { name: "vendor", test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: "jsdom",

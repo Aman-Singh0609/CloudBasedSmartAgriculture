@@ -2,16 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, api } from "../api/client.js";
-import {
-  Alert,
-  ConfirmDialog,
-  Icon,
-  PageError,
-  PageLoading,
-  StatusChip,
-  useDocumentTitle,
-} from "../components/ui.jsx";
+import { ApiError, api, isAborted } from "../api/client.js";
+import { Alert, ConfirmDialog, Icon, PageError, PageLoading, StatusChip, useDocumentTitle } from "../components/ui.jsx";
 import { useConfig } from "../context/ConfigContext.jsx";
 import { formatDateTime, percent } from "../lib/format.js";
 import { formatNumber } from "../lib/validation.js";
@@ -119,29 +111,52 @@ export default function History() {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState(null);
 
-  const load = useCallback(
-    async (showSpinner = true) => {
-      if (showSpinner) setState((current) => ({ ...current, status: "loading", error: null }));
+  // Fetches one page and returns the next state (or a redirect, or null when cancelled).
+  const fetchPage = useCallback(
+    async (signal) => {
       try {
-        const [list, trendData] = await Promise.all([api.listPredictions(page), api.trends()]);
+        const [list, trendData] = await Promise.all([api.listPredictions(page, { signal }), api.trends({ signal })]);
         // Deleting the last row of the last page: step back to the new last page.
         if (list.items.length === 0 && list.pagination.total > 0 && page > list.pagination.total_pages) {
-          setSearchParams(list.pagination.total_pages > 1 ? { page: String(list.pagination.total_pages) } : {}, {
-            replace: true,
-          });
-          return;
+          return { redirect: list.pagination.total_pages };
         }
-        setState({ status: "ready", items: list.items, pagination: list.pagination, trends: trendData.trends, error: null });
+        return {
+          status: "ready",
+          items: list.items,
+          pagination: list.pagination,
+          trends: trendData.trends,
+          error: null,
+        };
       } catch (error) {
-        setState({ status: "error", items: [], pagination: null, trends: [], error });
+        if (isAborted(error)) return null;
+        return { status: "error", items: [], pagination: null, trends: [], error };
       }
     },
-    [page, setSearchParams],
+    [page],
   );
 
+  const apply = useCallback(
+    (next) => {
+      if (!next) return;
+      if (next.redirect) {
+        setSearchParams(next.redirect > 1 ? { page: String(next.redirect) } : {}, { replace: true });
+        return;
+      }
+      setState(next);
+    },
+    [setSearchParams],
+  );
+
+  const load = (showSpinner = true) => {
+    if (showSpinner) setState((current) => ({ ...current, status: "loading", error: null }));
+    return fetchPage().then(apply);
+  };
+
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetchPage(controller.signal).then(apply);
+    return () => controller.abort();
+  }, [fetchPage, apply]);
 
   const confirmDelete = async () => {
     if (!target) return;
@@ -201,9 +216,7 @@ export default function History() {
             <Icon name="sprout" className="icon--lg" />
           </span>
           <h2>No analyses yet</h2>
-          <p>
-            Run your first analysis to get a crop recommendation. It will be saved here so you can come back to it.
-          </p>
+          <p>Run your first analysis to get a crop recommendation. It will be saved here so you can come back to it.</p>
           <Link className="btn" to="/advisor">
             Analyze my soil <Icon name="arrow-right" />
           </Link>
@@ -256,7 +269,11 @@ export default function History() {
                         {percent(item.confidence)}
                       </td>
                       {columns.map((spec) => (
-                        <td className="num" key={spec.key} data-label={spec.unit ? `${spec.label} (${spec.unit})` : spec.label}>
+                        <td
+                          className="num"
+                          key={spec.key}
+                          data-label={spec.unit ? `${spec.label} (${spec.unit})` : spec.label}
+                        >
                           {typeof item.inputs[spec.key] === "number" ? formatNumber(item.inputs[spec.key]) : "—"}
                         </td>
                       ))}
@@ -265,7 +282,11 @@ export default function History() {
                           <Link className="btn btn--sm btn--secondary" to={`/history/${item.id}`}>
                             Open<span className="visually-hidden"> {item.crop_name} analysis</span>
                           </Link>
-                          <button className="btn btn--sm btn--danger-ghost" type="button" onClick={() => setTarget(item)}>
+                          <button
+                            className="btn btn--sm btn--danger-ghost"
+                            type="button"
+                            onClick={() => setTarget(item)}
+                          >
                             <Icon name="trash" />
                             <span className="visually-hidden">Delete {item.crop_name} analysis</span>
                           </button>

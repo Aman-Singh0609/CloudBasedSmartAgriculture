@@ -13,7 +13,7 @@ because merging accounts is a decision for a person, not a script. Documents
 that are already in the current shape are left untouched, so re-running is safe.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 VERSION = 2
 DESCRIPTION = "Normalize user emails, rename password -> password_hash, add session_version"
@@ -56,7 +56,7 @@ def up(db) -> dict:
             "lower-casing. Resolve those accounts manually, then run again."
         )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     emails_normalized = hashes_renamed = versions_added = 0
     for doc in db["users"].find({}):
         if not _needs_change(doc):

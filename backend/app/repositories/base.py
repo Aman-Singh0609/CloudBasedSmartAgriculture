@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from pymongo.collection import Collection
 from pymongo.database import Database as MongoDatabase
@@ -13,7 +13,7 @@ DbProvider = Callable[[], MongoDatabase]
 
 def utcnow() -> datetime:
     """Timezone-aware current time in UTC, truncated to MongoDB's millisecond precision."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.replace(microsecond=(now.microsecond // 1000) * 1000)
 
 

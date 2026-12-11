@@ -19,14 +19,27 @@ describe("checkReading (browser-side validation)", () => {
     expect(checkReading(byKey.ph, undefined).level).toBe("empty");
   });
 
-  it.each(["abc", "12abc", "nan", "NaN", "inf", "Infinity", "1e3", "1e309", "1_000", "0x10", "١٢", "1,5", "1.2.3", "--5", "9999999999999"])(
-    "rejects %s as not a number",
-    (raw) => {
-      const result = checkReading(byKey.nitrogen, raw);
-      expect(result.level).toBe("error");
-      expect(result.message).toBe("Nitrogen (N) must be a number, for example 90.");
-    },
-  );
+  it.each([
+    "abc",
+    "12abc",
+    "nan",
+    "NaN",
+    "inf",
+    "Infinity",
+    "1e3",
+    "1e309",
+    "1_000",
+    "0x10",
+    "١٢",
+    "1,5",
+    "1.2.3",
+    "--5",
+    "9999999999999",
+  ])("rejects %s as not a number", (raw) => {
+    const result = checkReading(byKey.nitrogen, raw);
+    expect(result.level).toBe("error");
+    expect(result.message).toBe("Nitrogen (N) must be a number, for example 90.");
+  });
 
   it("rejects values outside the allowed range with a readable message", () => {
     expect(checkReading(byKey.ph, "15")).toEqual({ level: "error", message: "Soil pH must be between 0 and 14." });
@@ -179,7 +192,11 @@ describe("API client", () => {
   });
 
   it("turns error envelopes into ApiError with code, details and request id", async () => {
-    mockApi({ "POST /api/predictions": fail(422, "INVALID_INPUT", "Please correct the readings.", { ph: "Soil pH must be between 0 and 14." }) });
+    mockApi({
+      "POST /api/predictions": fail(422, "INVALID_INPUT", "Please correct the readings.", {
+        ph: "Soil pH must be between 0 and 14.",
+      }),
+    });
     const error = await api.createPrediction({}).catch((caught) => caught);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
@@ -197,11 +214,56 @@ describe("API client", () => {
     await expect(api.config()).rejects.toThrow(/could not reach the server/i);
   });
 
+  // A fetch that never answers and rejects like the browser when aborted.
+  const hangingFetch = () =>
+    vi.fn((url, { signal }) =>
+      url === "/api/csrf-token"
+        ? Promise.resolve(new Response(JSON.stringify({ success: true, data: { csrf_token: "t" } }), { status: 200 }))
+        : new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => {
+              const abort = new Error("aborted");
+              abort.name = "AbortError";
+              reject(abort);
+            });
+          }),
+    );
+
   it("reports timeouts separately", async () => {
-    const abort = new Error("aborted");
-    abort.name = "AbortError";
-    mockApi({ "GET /api/config": abort });
-    await expect(api.config()).rejects.toMatchObject({ code: "TIMEOUT" });
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", hangingFetch());
+      const pending = expect(api.config()).rejects.toMatchObject({ status: 0, code: "TIMEOUT" });
+      await vi.advanceTimersByTimeAsync(30001);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a request the page cancelled as aborted, not as a timeout", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+    const controller = new AbortController();
+    const pending = api.getPrediction("abc", { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: "ABORTED" });
+  });
+
+  it("gives the AI explanation call a longer timeout than other requests", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", hangingFetch());
+      let settled = false;
+      const pending = api.explainPrediction("abc").catch((error) => {
+        settled = true;
+        return error;
+      });
+      await vi.advanceTimersByTimeAsync(31000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(await pending).toMatchObject({ code: "TIMEOUT" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("copes with a response that is not JSON", async () => {
@@ -227,7 +289,9 @@ describe("API client", () => {
     mockApi({ "POST /api/auth/login": fail(401, "INVALID_CREDENTIALS", "Invalid email or password.") });
     let notified = 0;
     setUnauthorizedHandler(() => (notified += 1));
-    await expect(api.login({ email: "a@example.test", password: "x" })).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    await expect(api.login({ email: "a@example.test", password: "x" })).rejects.toMatchObject({
+      code: "INVALID_CREDENTIALS",
+    });
     expect(notified).toBe(0);
     setUnauthorizedHandler(null);
   });

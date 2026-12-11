@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import time
 from functools import wraps
 
 from bson import ObjectId
@@ -18,6 +19,7 @@ from app.models.schemas import CurrentUser
 SESSION_USER_ID = "user_id"
 SESSION_VERSION = "sv"
 SESSION_WEATHER = "weather"
+SESSION_STARTED = "iat"
 
 _SENSITIVE_KEY_PARTS = (
     "password",
@@ -82,6 +84,7 @@ def log_user_in(user: dict) -> None:
     session.clear()
     session[SESSION_USER_ID] = str(user["_id"])
     session[SESSION_VERSION] = int(user.get("session_version", 1))
+    session[SESSION_STARTED] = int(time.time())
     session.permanent = True
 
 
@@ -106,6 +109,15 @@ def load_current_user() -> CurrentUser | None:
 def _resolve_session_user() -> CurrentUser | None:
     raw_id = session.get(SESSION_USER_ID)
     if not isinstance(raw_id, str):
+        return None
+
+    # The cookie's own expiry slides forward with every request, so on its own
+    # a stolen or forgotten session could be kept alive indefinitely. This cap
+    # counts from the login itself and cannot be extended.
+    started = session.get(SESSION_STARTED)
+    max_age = current_app.config.get("SESSION_ABSOLUTE_LIFETIME_SECONDS", 0)
+    if max_age and (not isinstance(started, int) or time.time() - started > max_age):
+        session.clear()
         return None
     try:
         user_id = ObjectId(raw_id)
@@ -160,6 +172,10 @@ def register_security_headers(app: Flask) -> None:
         headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
         headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        # Other sites may not embed or read these responses, and legacy plugins
+        # (Flash, PDF readers) get no cross-domain policy to work with.
+        headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
         if app.config.get("SESSION_COOKIE_SECURE"):
             headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         # API responses are per-user; keep them out of shared caches. Hashed

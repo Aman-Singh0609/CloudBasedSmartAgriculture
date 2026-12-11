@@ -31,9 +31,7 @@ class PasswordResetRepository(Repository):
 
     def consume(self, token_hash: str) -> dict | None:
         """Atomically fetch and delete a valid token so it can be used only once."""
-        return self.collection.find_one_and_delete(
-            {"token_hash": token_hash, "expires_at": {"$gt": utcnow()}}
-        )
+        return self.collection.find_one_and_delete({"token_hash": token_hash, "expires_at": {"$gt": utcnow()}})
 
     def delete_for_user(self, user_id: ObjectId) -> None:
         self.collection.delete_many({"user_id": user_id})

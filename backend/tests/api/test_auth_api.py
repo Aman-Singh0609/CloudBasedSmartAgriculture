@@ -1,7 +1,7 @@
 """Signup, login, logout, session and password-reset endpoints."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -28,7 +28,7 @@ def test_signup_creates_an_account(client, db):
     assert stored["name"] == "Asha Patel"
     assert stored["session_version"] == 1
     assert stored["created_at"].tzinfo is not None
-    assert abs(datetime.now(timezone.utc) - stored["created_at"]) < timedelta(seconds=30)
+    assert abs(datetime.now(UTC) - stored["created_at"]) < timedelta(seconds=30)
 
 
 def test_password_is_stored_hashed_never_in_plaintext(client, db):
@@ -46,7 +46,9 @@ def test_signup_does_not_log_the_user_in(client):
 
 def test_duplicate_email_is_a_conflict(client, db):
     signup(client)
-    error = assert_error(signup(client, email="ASHA@example.test", name="Someone Else"), 409, "EMAIL_ALREADY_REGISTERED")
+    error = assert_error(
+        signup(client, email="ASHA@example.test", name="Someone Else"), 409, "EMAIL_ALREADY_REGISTERED"
+    )
     assert "already exists" in error["message"]
     assert db["users"].count_documents({}) == 1
 
@@ -65,7 +67,12 @@ def test_duplicate_email_is_a_conflict(client, db):
     ],
 )
 def test_signup_rejects_invalid_input(client, db, overrides, field):
-    payload = {"name": "Asha Patel", "email": "asha@example.test", "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}
+    payload = {
+        "name": "Asha Patel",
+        "email": "asha@example.test",
+        "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD,
+    }
     payload.update(overrides)
     error = assert_error(client.post("/api/auth/signup", json=payload), 422, "INVALID_INPUT")
     assert field in error["details"]
@@ -259,7 +266,7 @@ def test_reset_token_is_stored_only_as_a_hash(app, client, db):
     record = db["password_reset_tokens"].find_one({})
     assert token not in str(record)
     assert len(record["token_hash"]) == 64
-    assert record["expires_at"] > datetime.now(timezone.utc)
+    assert record["expires_at"] > datetime.now(UTC)
 
 
 def test_reset_token_can_be_used_only_once(app, client):
@@ -276,7 +283,7 @@ def test_expired_reset_token_is_rejected(app, client, db):
     signup(client)
     client.post("/api/auth/forgot-password", json={"email": "asha@example.test"})
     token = _reset_link(app)
-    db["password_reset_tokens"].update_many({}, {"$set": {"expires_at": datetime.now(timezone.utc) - timedelta(minutes=1)}})
+    db["password_reset_tokens"].update_many({}, {"$set": {"expires_at": datetime.now(UTC) - timedelta(minutes=1)}})
     body = {"password": OTHER_PASSWORD, "confirm_password": OTHER_PASSWORD}
     assert_error(client.post(f"/api/auth/reset-password/{token}", json=body), 422, "INVALID_RESET_TOKEN")
     assert_success(login(client))  # original password untouched

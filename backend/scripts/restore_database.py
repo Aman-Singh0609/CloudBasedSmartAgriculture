@@ -27,10 +27,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pymongo.database import Database as MongoDatabase  # noqa: E402
+from pymongo.database import Database as MongoDatabase
 
-from app.services.backup_service import BackupError, BackupService  # noqa: E402
-from scripts._common import ScriptError, load_settings, open_database, record_admin_event  # noqa: E402
+from app.services.backup_service import BackupError, BackupService
+from scripts._common import ScriptError, load_settings, open_database, record_admin_event
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,9 +101,7 @@ def main(argv: list[str] | None = None, db: MongoDatabase | None = None, backup_
                 print(f"Safety backup of current data created: {safety['backup_id']}")
             result = service.restore(path, drop_existing=args.drop_existing)
         except BackupError as exc:
-            record_admin_event(
-                db, "restore.failed", outcome="failure", details={"backup_id": summary["backup_id"]}
-            )
+            record_admin_event(db, "restore.failed", outcome="failure", details={"backup_id": summary["backup_id"]})
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 

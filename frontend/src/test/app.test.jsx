@@ -19,7 +19,7 @@ describe("landing page", () => {
   it("renders the main message, call to action and limitations without logging in", async () => {
     mockApi();
     renderApp("/");
-    expect(await screen.findByRole("heading", { level: 1, name: /make smarter crop decisions/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /what should this soil grow/i })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /analyze my soil/i })[0]).toHaveAttribute("href", "/advisor");
     expect(screen.getByText(/what this tool cannot tell you/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /create account/i })).toHaveAttribute("href", "/signup");
@@ -27,7 +27,10 @@ describe("landing page", () => {
   });
 
   it("still renders when the backend is unreachable", async () => {
-    mockApi({ "GET /api/config": new TypeError("Failed to fetch"), "GET /api/auth/me": new TypeError("Failed to fetch") });
+    mockApi({
+      "GET /api/config": new TypeError("Failed to fetch"),
+      "GET /api/auth/me": new TypeError("Failed to fetch"),
+    });
     renderApp("/");
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
   });
@@ -57,7 +60,13 @@ describe("protected pages", () => {
   });
 
   it("explain a database outage in the server's own words", async () => {
-    mockApi({ "GET /api/auth/me": fail(503, "DATABASE_UNAVAILABLE", "We cannot reach our database right now. Please try again in a few minutes.") });
+    mockApi({
+      "GET /api/auth/me": fail(
+        503,
+        "DATABASE_UNAVAILABLE",
+        "We cannot reach our database right now. Please try again in a few minutes.",
+      ),
+    });
     renderApp("/history");
     expect(await screen.findByRole("heading", { name: /service temporarily unavailable/i })).toBeInTheDocument();
     expect(screen.getByText(/cannot reach our database right now/i)).toBeInTheDocument();
@@ -81,7 +90,10 @@ describe("login", () => {
         loggedIn = true;
         return ok({ user: USER });
       },
-      "GET /api/predictions": ok({ items: [], pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false } }),
+      "GET /api/predictions": ok({
+        items: [],
+        pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false },
+      }),
       "GET /api/predictions/trends": ok({ trends: [] }),
     });
     renderApp("/login?next=%2Fhistory");
@@ -196,7 +208,13 @@ describe("signup", () => {
 
   it("shows server-side problems next to the right field", async () => {
     const user = userEvent.setup();
-    mockApi({ "POST /api/auth/signup": fail(409, "EMAIL_ALREADY_REGISTERED", "An account with this email address already exists. Try logging in instead.") });
+    mockApi({
+      "POST /api/auth/signup": fail(
+        409,
+        "EMAIL_ALREADY_REGISTERED",
+        "An account with this email address already exists. Try logging in instead.",
+      ),
+    });
     renderApp("/signup");
     await user.type(await screen.findByLabelText("Full name"), "Asha Patel");
     await user.type(screen.getByLabelText("Email address"), "asha@example.test");
@@ -300,7 +318,9 @@ describe("crop advisor", () => {
     const user = userEvent.setup();
     mockApi({
       ...SIGNED_IN,
-      "POST /api/predictions": fail(422, "INVALID_INPUT", "Please correct the highlighted readings.", { humidity: "Humidity must be between 0 and 100 %." }),
+      "POST /api/predictions": fail(422, "INVALID_INPUT", "Please correct the highlighted readings.", {
+        humidity: "Humidity must be between 0 and 100 %.",
+      }),
     });
     renderApp("/advisor");
     await screen.findByRole("group", { name: /soil nutrients/i });
@@ -319,7 +339,9 @@ describe("crop advisor", () => {
     await screen.findByRole("group", { name: /soil nutrients/i });
     await fillReadings(user);
     await user.click(screen.getByRole("button", { name: /get recommendation/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not reach the server.*your values are still here/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /could not reach the server.*your values are still here/i,
+    );
     expect(screen.getByLabelText(/^Soil pH/)).toHaveValue("6.5");
     expect(screen.getByRole("button", { name: /get recommendation/i })).toBeEnabled();
   });
@@ -328,7 +350,13 @@ describe("crop advisor", () => {
     const user = userEvent.setup();
     const calls = mockApi({
       ...SIGNED_IN,
-      "GET /api/weather": ok({ location: "Pune, IN", temperature: 27.3, humidity: 64, rainfall: null, observed_rain_last_hour_mm: 0.4 }),
+      "GET /api/weather": ok({
+        location: "Pune, IN",
+        temperature: 27.3,
+        humidity: 64,
+        rainfall: null,
+        observed_rain_last_hour_mm: 0.4,
+      }),
     });
     renderApp("/advisor");
     await user.type(await screen.findByLabelText(/look up current weather/i), "Pune{Enter}");
@@ -349,7 +377,11 @@ describe("crop advisor", () => {
     const user = userEvent.setup();
     mockApi({
       ...SIGNED_IN,
-      "GET /api/weather": fail(503, "WEATHER_UNAVAILABLE", "The weather service is not available right now. Please enter temperature and humidity manually."),
+      "GET /api/weather": fail(
+        503,
+        "WEATHER_UNAVAILABLE",
+        "The weather service is not available right now. Please enter temperature and humidity manually.",
+      ),
     });
     renderApp("/advisor");
     await user.type(await screen.findByLabelText(/look up current weather/i), "Pune");
@@ -399,7 +431,9 @@ describe("result page", () => {
     const soil = await screen.findByRole("region", { name: "Soil analysis" });
     expect(within(soil).getByText("Below typical range")).toBeInTheDocument();
     expect(
-      within(soil).getByRole("img", { name: "Phosphorus (P): 20. Typical range for this crop: 35–60. Below typical range." }),
+      within(soil).getByRole("img", {
+        name: "Phosphorus (P): 20. Typical range for this crop: 35–60. Below typical range.",
+      }),
     ).toBeInTheDocument();
     expect(within(soil).getByText(/classed as neutral/i)).toBeInTheDocument();
   });
@@ -424,7 +458,11 @@ describe("result page", () => {
   it("flags reduced reliability and lists cautions", async () => {
     mockApi({
       ...SIGNED_IN,
-      [`GET /api/predictions/${RESULT.id}`]: ok({ ...RESULT, reliability: "reduced", warnings: ["Rainfall (900 mm) is outside the range the model was trained on."] }),
+      [`GET /api/predictions/${RESULT.id}`]: ok({
+        ...RESULT,
+        reliability: "reduced",
+        warnings: ["Rainfall (900 mm) is outside the range the model was trained on."],
+      }),
     });
     renderApp(`/history/${RESULT.id}`);
     expect(await screen.findByText("Reduced reliability")).toBeInTheDocument();
@@ -434,7 +472,13 @@ describe("result page", () => {
   it("handles an older analysis that has no confidence recorded", async () => {
     mockApi({
       ...SIGNED_IN,
-      [`GET /api/predictions/${RESULT.id}`]: ok({ ...RESULT, confidence: null, confidence_band: "unknown", confidence_label: "Not recorded", alternatives: [] }),
+      [`GET /api/predictions/${RESULT.id}`]: ok({
+        ...RESULT,
+        confidence: null,
+        confidence_band: "unknown",
+        confidence_label: "Not recorded",
+        alternatives: [],
+      }),
     });
     renderApp(`/history/${RESULT.id}`);
     expect(await screen.findByText("Not recorded")).toBeInTheDocument();
@@ -442,13 +486,23 @@ describe("result page", () => {
   });
 
   it("shows a not-found page for an analysis that does not exist or belongs to someone else", async () => {
-    mockApi({ ...SIGNED_IN, "GET /api/predictions/ffffffffffffffffffffffff": fail(404, "NOT_FOUND", "That analysis could not be found.") });
+    mockApi({
+      ...SIGNED_IN,
+      "GET /api/predictions/ffffffffffffffffffffffff": fail(404, "NOT_FOUND", "That analysis could not be found."),
+    });
     renderApp("/history/ffffffffffffffffffffffff");
     expect(await screen.findByRole("heading", { name: /analysis not found/i })).toBeInTheDocument();
   });
 
   it("offers a retry when the server has a problem", async () => {
-    mockApi({ ...SIGNED_IN, [`GET /api/predictions/${RESULT.id}`]: fail(503, "DATABASE_UNAVAILABLE", "We cannot reach our database right now.") });
+    mockApi({
+      ...SIGNED_IN,
+      [`GET /api/predictions/${RESULT.id}`]: fail(
+        503,
+        "DATABASE_UNAVAILABLE",
+        "We cannot reach our database right now.",
+      ),
+    });
     renderApp(`/history/${RESULT.id}`);
     expect(await screen.findByText(/cannot reach our database/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
@@ -459,7 +513,10 @@ describe("result page", () => {
     const calls = mockApi({
       ...route,
       [`DELETE /api/predictions/${RESULT.id}`]: ok({ id: RESULT.id }),
-      "GET /api/predictions": ok({ items: [], pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false } }),
+      "GET /api/predictions": ok({
+        items: [],
+        pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false },
+      }),
       "GET /api/predictions/trends": ok({ trends: [] }),
     });
     renderApp(`/history/${RESULT.id}`);
@@ -489,7 +546,18 @@ describe("history", () => {
     ...extra,
   });
   const page = (items, pagination = {}) =>
-    ok({ items, pagination: { page: 1, per_page: 10, total: items.length, total_pages: 1, has_previous: false, has_next: false, ...pagination } });
+    ok({
+      items,
+      pagination: {
+        page: 1,
+        per_page: 10,
+        total: items.length,
+        total_pages: 1,
+        has_previous: false,
+        has_next: false,
+        ...pagination,
+      },
+    });
 
   it("shows an empty state with a call to action", async () => {
     mockApi({ ...SIGNED_IN, "GET /api/predictions": page([]), "GET /api/predictions/trends": ok({ trends: [] }) });
@@ -502,27 +570,63 @@ describe("history", () => {
   it("lists analyses with every reading and a link to open each one", async () => {
     mockApi({
       ...SIGNED_IN,
-      "GET /api/predictions": page([item("a1", "Rice"), item("a2", "Maize", { reliability: "reduced", confidence: null })]),
+      "GET /api/predictions": page([
+        item("a1", "Rice"),
+        item("a2", "Maize", { reliability: "reduced", confidence: null }),
+      ]),
       "GET /api/predictions/trends": ok({
-        trends: [{ key: "nitrogen", label: "Nitrogen (N)", count: 2, latest_text: "90", first_text: "60", min_text: "60", max_text: "90", change: "up", points: "0,28 100,2", values_text: "60, 90" }],
+        trends: [
+          {
+            key: "nitrogen",
+            label: "Nitrogen (N)",
+            count: 2,
+            latest_text: "90",
+            first_text: "60",
+            min_text: "60",
+            max_text: "90",
+            change: "up",
+            points: "0,28 100,2",
+            values_text: "60, 90",
+          },
+        ],
       }),
     });
     renderApp("/history");
     const table = await screen.findByRole("table");
-    const headers = within(table).getAllByRole("columnheader").map((cell) => cell.textContent);
-    expect(headers.slice(0, 10)).toEqual(["Date", "Recommended crop", "Confidence", "N", "P", "K", "pH", "Temp (°C)", "Humidity (%)", "Rain (mm)"]);
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent);
+    expect(headers.slice(0, 10)).toEqual([
+      "Date",
+      "Recommended crop",
+      "Confidence",
+      "N",
+      "P",
+      "K",
+      "pH",
+      "Temp (°C)",
+      "Humidity (%)",
+      "Rain (mm)",
+    ]);
     expect(within(table).getByRole("link", { name: "Rice" })).toHaveAttribute("href", "/history/a1");
     expect(within(table).getByText("Reduced reliability")).toBeInTheDocument();
     expect(within(table).getByText("—")).toBeInTheDocument();
     expect(within(table).getAllByText("202.9")).toHaveLength(2);
-    expect(screen.getByRole("img", { name: "Nitrogen (N) over your last 2 analyses, oldest to newest: 60, 90." })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Nitrogen (N) over your last 2 analyses, oldest to newest: 60, 90." }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/up from 60/)).toBeInTheDocument();
   });
 
   it("paginates", async () => {
     const calls = mockApi({
       ...SIGNED_IN,
-      "GET /api/predictions?page=2": page([item("b1", "Jute")], { page: 2, total: 11, total_pages: 2, has_previous: true }),
+      "GET /api/predictions?page=2": page([item("b1", "Jute")], {
+        page: 2,
+        total: 11,
+        total_pages: 2,
+        has_previous: true,
+      }),
       "GET /api/predictions/trends": ok({ trends: [] }),
     });
     renderApp("/history?page=2");
@@ -558,14 +662,22 @@ describe("history", () => {
   });
 
   it("offers a retry when the list cannot be loaded", async () => {
-    mockApi({ ...SIGNED_IN, "GET /api/predictions": fail(503, "DATABASE_UNAVAILABLE", "We cannot reach our database right now."), "GET /api/predictions/trends": ok({ trends: [] }) });
+    mockApi({
+      ...SIGNED_IN,
+      "GET /api/predictions": fail(503, "DATABASE_UNAVAILABLE", "We cannot reach our database right now."),
+      "GET /api/predictions/trends": ok({ trends: [] }),
+    });
     renderApp("/history");
     expect(await screen.findByText(/cannot reach our database/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
   });
 
   it("returns to the login page when the session has expired", async () => {
-    mockApi({ ...SIGNED_IN, "GET /api/predictions": fail(401, "AUTHENTICATION_REQUIRED", "Please log in to continue."), "GET /api/predictions/trends": fail(401, "AUTHENTICATION_REQUIRED", "Please log in to continue.") });
+    mockApi({
+      ...SIGNED_IN,
+      "GET /api/predictions": fail(401, "AUTHENTICATION_REQUIRED", "Please log in to continue."),
+      "GET /api/predictions/trends": fail(401, "AUTHENTICATION_REQUIRED", "Please log in to continue."),
+    });
     renderApp("/history");
     expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
   });
@@ -589,7 +701,13 @@ describe("password reset", () => {
   });
 
   it("rejects an invalid or expired link", async () => {
-    mockApi({ "GET /api/auth/reset-password/badtoken": fail(422, "INVALID_RESET_TOKEN", "This password reset link is invalid or has expired. Please request a new one.") });
+    mockApi({
+      "GET /api/auth/reset-password/badtoken": fail(
+        422,
+        "INVALID_RESET_TOKEN",
+        "This password reset link is invalid or has expired. Please request a new one.",
+      ),
+    });
     renderApp("/reset-password/badtoken");
     expect(await screen.findByRole("heading", { name: /link not valid/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /request a new link/i })).toHaveAttribute("href", "/forgot-password");
@@ -606,7 +724,10 @@ describe("password reset", () => {
     await user.type(screen.getByLabelText("Confirm new password"), "Orch4rd-Gate-Pasture");
     await user.click(screen.getByRole("button", { name: /change password/i }));
     expect(await screen.findByRole("status")).toHaveTextContent(/password has been changed/i);
-    expect(calls.find((call) => call.method === "POST").body).toEqual({ password: "Orch4rd-Gate-Pasture", confirm_password: "Orch4rd-Gate-Pasture" });
+    expect(calls.find((call) => call.method === "POST").body).toEqual({
+      password: "Orch4rd-Gate-Pasture",
+      confirm_password: "Orch4rd-Gate-Pasture",
+    });
   });
 });
 
@@ -616,13 +737,16 @@ describe("logging out", () => {
     mockApi({
       ...SIGNED_IN,
       "POST /api/auth/logout": ok({}),
-      "GET /api/predictions": ok({ items: [], pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false } }),
+      "GET /api/predictions": ok({
+        items: [],
+        pagination: { page: 1, per_page: 10, total: 0, total_pages: 1, has_previous: false, has_next: false },
+      }),
       "GET /api/predictions/trends": ok({ trends: [] }),
     });
     renderApp("/history");
     await screen.findByRole("heading", { name: /no analyses yet/i });
     await user.click(screen.getByRole("button", { name: /log out/i }));
-    expect(await screen.findByRole("heading", { level: 1, name: /make smarter crop decisions/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /what should this soil grow/i })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/you have been logged out/i);
     await waitFor(() => expect(screen.getByRole("link", { name: /^log in$/i })).toBeInTheDocument());
     expect(screen.queryByRole("heading", { name: "Log in" })).not.toBeInTheDocument();

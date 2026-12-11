@@ -15,11 +15,14 @@ function Header() {
   const [open, setOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const toggleRef = useRef(null);
+  const [menuPath, setMenuPath] = useState(location.pathname);
 
-  // Close the mobile menu whenever the page changes.
-  useEffect(() => {
+  // Close the mobile menu whenever the page changes (adjusted during render,
+  // which React prefers over an effect that immediately sets state).
+  if (menuPath !== location.pathname) {
+    setMenuPath(location.pathname);
     setOpen(false);
-  }, [location.pathname]);
+  }
 
   useEffect(() => {
     if (!open) return undefined;
@@ -130,11 +133,11 @@ function Footer() {
         <div className="stack">
           <p>
             <strong>Advisory only.</strong> Recommendations come from a statistical model that sees seven readings. It
-            cannot account for markets, pests, irrigation, soil texture or future weather, and it does not guarantee
-            any outcome. Confirm decisions with a local agronomist or extension officer.
+            cannot account for markets, pests, irrigation, soil texture or future weather, and it does not guarantee any
+            outcome. Confirm decisions with a local agronomist or extension officer.
           </p>
           <p>
-            &copy; {new Date().getFullYear()} AgricultureCloud{config?.version ? ` · v${config.version}` : ""}
+            &copy; {new Date().getFullYear()} AgricultureCloud{config?.version ? `, version ${config.version}` : ""}
           </p>
         </div>
       </div>

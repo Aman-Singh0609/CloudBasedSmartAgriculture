@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app
+from flask import Blueprint, current_app, request
 from flask_wtf.csrf import generate_csrf
 
 from app.models.features import GROUP_CLIMATE, GROUP_CONDITION, GROUP_NUTRIENTS
@@ -49,15 +49,26 @@ def config():
     so browser-side and server-side validation cannot drift apart.
     """
     services = current_app.extensions["services"]
-    return success_response(
+    response, _ = success_response(
         {
             "version": __version__,
             "features": current_app.extensions["feature_specs"],
             "field_groups": list(FIELD_GROUPS),
             "weather_enabled": services.weather.is_configured,
+            "climate_enabled": services.climate.is_configured,
             "model_available": services.prediction.is_available,
+            "ai_explanation": {
+                "enabled": services.ai_advisor.is_configured,
+                "provider": services.ai_advisor.provider if services.ai_advisor.is_configured else None,
+                "model": services.ai_advisor.model_label,
+            },
             "password_reset_enabled": services.auth.password_reset_enabled,
             "supported_crops": [{"label": crop.label, "name": crop.name} for crop in services.crops.all()],
         },
         "Configuration retrieved",
     )
+    # Identical for every visitor and rarely changes: let browsers revalidate
+    # with an ETag and get a 304 instead of the full body.
+    response.headers["Cache-Control"] = "no-cache"
+    response.add_etag()
+    return response.make_conditional(request)

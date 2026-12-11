@@ -68,7 +68,7 @@ def up(db) -> dict:
                 "schema_version": 2,
                 "user_id": user_id,
                 "inputs": inputs,
-                "input_sources": {key: "manual" for key in inputs},
+                "input_sources": dict.fromkeys(inputs, "manual"),
                 "weather": None,
                 "confidence": None,
                 "alternatives": [],

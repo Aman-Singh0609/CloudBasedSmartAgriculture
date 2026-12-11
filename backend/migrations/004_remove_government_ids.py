@@ -31,5 +31,5 @@ def plan(db) -> dict:
 
 
 def up(db) -> dict:
-    result = db["users"].update_many(_QUERY, {"$unset": {field: "" for field in _FIELDS}})
+    result = db["users"].update_many(_QUERY, {"$unset": dict.fromkeys(_FIELDS, "")})
     return {"users_updated": result.modified_count, "fields_removed": list(_FIELDS)}

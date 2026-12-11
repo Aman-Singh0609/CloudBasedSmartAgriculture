@@ -21,8 +21,10 @@ from app.repositories.log_repository import ApiLogRepository, AuditLogRepository
 from app.repositories.password_reset_repository import PasswordResetRepository
 from app.repositories.prediction_repository import PredictionRepository
 from app.repositories.user_repository import UserRepository
+from app.services.ai_advisor_service import AIAdvisorService
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
+from app.services.climate_service import ClimateService
 from app.services.crop_service import CropService
 from app.services.mail_service import Mailer, build_mailer
 from app.services.prediction_service import PredictionService
@@ -34,7 +36,7 @@ from app.version import __version__
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["create_app", "__version__"]
+__all__ = ["__version__", "create_app"]
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,8 @@ class Services:
     prediction: PredictionService
     recommendation: RecommendationService
     weather: WeatherService
+    climate: ClimateService
+    ai_advisor: AIAdvisorService
     auth: AuthService
     audit: AuditService
     mailer: Mailer
@@ -104,6 +108,7 @@ def _init_data_layer(app: Flask) -> None:
         app.config.get("MONGODB_URI"),
         app.config["MONGODB_DB_NAME"],
         server_selection_timeout_ms=app.config["MONGO_SERVER_SELECTION_TIMEOUT_MS"],
+        max_pool_size=app.config["MONGO_MAX_POOL_SIZE"],
         client=app.config.get("MONGO_CLIENT"),
     )
     app.extensions["database"] = database
@@ -138,6 +143,20 @@ def _init_services(app: Flask) -> None:
         read_timeout=app.config["WEATHER_READ_TIMEOUT_SECONDS"],
         cache_ttl_seconds=app.config["WEATHER_CACHE_TTL_SECONDS"],
     )
+    climate = ClimateService(
+        enabled=app.config["CLIMATE_LOOKUP_ENABLED"],
+        geocode_url=app.config["CLIMATE_GEOCODE_URL"],
+        archive_url=app.config["CLIMATE_ARCHIVE_URL"],
+    )
+    ai_advisor = app.config.get("AI_ADVISOR_SERVICE") or AIAdvisorService(
+        provider=app.config["AI_PROVIDER"],
+        base_url=app.config["AI_BASE_URL"],
+        api_key=app.config["AI_API_KEY"],
+        models=app.config["AI_MODELS"],
+        timeout_seconds=app.config["AI_TIMEOUT_SECONDS"],
+        max_concurrency=app.config["AI_MAX_CONCURRENCY"],
+        app_url=app.config["APP_BASE_URL"],
+    )
     auth = AuthService(
         repositories.users,
         repositories.reset_tokens,
@@ -156,6 +175,8 @@ def _init_services(app: Flask) -> None:
         prediction=prediction,
         recommendation=recommendation,
         weather=weather,
+        climate=climate,
+        ai_advisor=ai_advisor,
         auth=auth,
         audit=audit,
         mailer=mailer,
@@ -163,10 +184,10 @@ def _init_services(app: Flask) -> None:
 
 
 def _register_blueprints(app: Flask) -> None:
-    from app.routes import auth, health, main, prediction, weather
+    from app.routes import auth, climate, health, main, prediction, weather
     from app.routes.frontend import register_frontend
 
-    for module in (main, auth, prediction, weather, health):
+    for module in (main, auth, prediction, weather, climate, health):
         app.register_blueprint(module.bp)
 
     # Health probes must stay reachable under load and carry no session state.

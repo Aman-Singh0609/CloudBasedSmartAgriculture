@@ -12,3 +12,7 @@ numpy>=2.0,<2.4
 scikit-learn==1.6.1
 joblib>=1.4,<2
 waitress>=3.0,<4
+# Production WSGI server inside the Linux container (waitress is used on Windows).
+gunicorn>=23,<24; sys_platform != "win32"
+# Shared rate-limit storage when several workers run (RATELIMIT_STORAGE_URI=redis://...).
+redis>=5,<7

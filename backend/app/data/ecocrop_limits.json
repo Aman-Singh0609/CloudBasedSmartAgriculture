@@ -1,6 +1,6 @@
 {
   "source": "FAO EcoCrop database (https://gaez.fao.org/pages/ecocrop); copy under the UK Open Government Licence v3.0",
-  "note": "Temperature in degrees C, soil pH. Absolute limits are where the crop can still survive or grow; optimal limits are where it does best.",
+  "note": "Temperature in degrees C, soil pH, rainfall in mm per year. Absolute limits are where the crop can still survive or grow; optimal limits are where it does best.",
   "crops": {
     "rice": {
       "species": "Oryza sativa",
@@ -19,6 +19,14 @@
       "ph_absolute": [
         4.5,
         9.0
+      ],
+      "rainfall_annual_optimal": [
+        1500.0,
+        2000.0
+      ],
+      "rainfall_annual_absolute": [
+        1000.0,
+        4000.0
       ]
     },
     "maize": {
@@ -38,6 +46,14 @@
       "ph_absolute": [
         4.5,
         8.5
+      ],
+      "rainfall_annual_optimal": [
+        600.0,
+        1200.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        1800.0
       ]
     },
     "chickpea": {
@@ -57,6 +73,14 @@
       "ph_absolute": [
         4.7,
         9.5
+      ],
+      "rainfall_annual_optimal": [
+        600.0,
+        1000.0
+      ],
+      "rainfall_annual_absolute": [
+        300.0,
+        1800.0
       ]
     },
     "kidneybeans": {
@@ -76,6 +100,14 @@
       "ph_absolute": [
         4.0,
         9.0
+      ],
+      "rainfall_annual_optimal": [
+        500.0,
+        2000.0
+      ],
+      "rainfall_annual_absolute": [
+        300.0,
+        4300.0
       ]
     },
     "pigeonpeas": {
@@ -95,6 +127,14 @@
       "ph_absolute": [
         4.5,
         8.4
+      ],
+      "rainfall_annual_optimal": [
+        600.0,
+        1500.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        4000.0
       ]
     },
     "mothbeans": {
@@ -114,6 +154,14 @@
       "ph_absolute": [
         5.0,
         8.0
+      ],
+      "rainfall_annual_optimal": [
+        500.0,
+        900.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        2500.0
       ]
     },
     "mungbean": {
@@ -133,6 +181,14 @@
       "ph_absolute": [
         4.3,
         8.3
+      ],
+      "rainfall_annual_optimal": [
+        650.0,
+        900.0
+      ],
+      "rainfall_annual_absolute": [
+        500.0,
+        1250.0
       ]
     },
     "blackgram": {
@@ -152,6 +208,14 @@
       "ph_absolute": [
         4.5,
         7.5
+      ],
+      "rainfall_annual_optimal": [
+        650.0,
+        900.0
+      ],
+      "rainfall_annual_absolute": [
+        530.0,
+        2430.0
       ]
     },
     "lentil": {
@@ -171,6 +235,14 @@
       "ph_absolute": [
         4.5,
         8.2
+      ],
+      "rainfall_annual_optimal": [
+        600.0,
+        1000.0
+      ],
+      "rainfall_annual_absolute": [
+        250.0,
+        2500.0
       ]
     },
     "pomegranate": {
@@ -190,6 +262,14 @@
       "ph_absolute": [
         5.8,
         8.5
+      ],
+      "rainfall_annual_optimal": [
+        900.0,
+        1200.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        4200.0
       ]
     },
     "banana": {
@@ -209,6 +289,14 @@
       "ph_absolute": [
         4.0,
         8.4
+      ],
+      "rainfall_annual_optimal": [
+        1200.0,
+        3600.0
+      ],
+      "rainfall_annual_absolute": [
+        650.0,
+        5000.0
       ]
     },
     "mango": {
@@ -228,6 +316,14 @@
       "ph_absolute": [
         4.3,
         8.5
+      ],
+      "rainfall_annual_optimal": [
+        600.0,
+        1500.0
+      ],
+      "rainfall_annual_absolute": [
+        300.0,
+        2600.0
       ]
     },
     "grapes": {
@@ -247,6 +343,14 @@
       "ph_absolute": [
         4.5,
         8.5
+      ],
+      "rainfall_annual_optimal": [
+        700.0,
+        850.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        1200.0
       ]
     },
     "watermelon": {
@@ -266,6 +370,14 @@
       "ph_absolute": [
         5.5,
         7.5
+      ],
+      "rainfall_annual_optimal": [
+        500.0,
+        700.0
+      ],
+      "rainfall_annual_absolute": [
+        400.0,
+        1800.0
       ]
     },
     "muskmelon": {
@@ -285,6 +397,14 @@
       "ph_absolute": [
         5.0,
         8.7
+      ],
+      "rainfall_annual_optimal": [
+        1000.0,
+        1300.0
+      ],
+      "rainfall_annual_absolute": [
+        900.0,
+        2500.0
       ]
     },
     "apple": {
@@ -304,6 +424,14 @@
       "ph_absolute": [
         4.5,
         8.0
+      ],
+      "rainfall_annual_optimal": [
+        700.0,
+        2500.0
+      ],
+      "rainfall_annual_absolute": [
+        500.0,
+        3200.0
       ]
     },
     "orange": {
@@ -323,6 +451,14 @@
       "ph_absolute": [
         4.0,
         8.3
+      ],
+      "rainfall_annual_optimal": [
+        1200.0,
+        2000.0
+      ],
+      "rainfall_annual_absolute": [
+        450.0,
+        2700.0
       ]
     },
     "papaya": {
@@ -342,6 +478,14 @@
       "ph_absolute": [
         4.5,
         8.0
+      ],
+      "rainfall_annual_optimal": [
+        1500.0,
+        2500.0
+      ],
+      "rainfall_annual_absolute": [
+        1000.0,
+        3000.0
       ]
     },
     "coconut": {
@@ -361,6 +505,14 @@
       "ph_absolute": [
         4.3,
         8.7
+      ],
+      "rainfall_annual_optimal": [
+        1200.0,
+        2400.0
+      ],
+      "rainfall_annual_absolute": [
+        650.0,
+        4000.0
       ]
     },
     "cotton": {
@@ -380,6 +532,14 @@
       "ph_absolute": [
         5.0,
         9.5
+      ],
+      "rainfall_annual_optimal": [
+        750.0,
+        1200.0
+      ],
+      "rainfall_annual_absolute": [
+        450.0,
+        1500.0
       ]
     },
     "jute": {
@@ -399,6 +559,14 @@
       "ph_absolute": [
         5.0,
         8.6
+      ],
+      "rainfall_annual_optimal": [
+        1500.0,
+        3000.0
+      ],
+      "rainfall_annual_absolute": [
+        900.0,
+        3600.0
       ]
     },
     "coffee": {
@@ -418,6 +586,14 @@
       "ph_absolute": [
         4.3,
         8.4
+      ],
+      "rainfall_annual_optimal": [
+        1400.0,
+        2300.0
+      ],
+      "rainfall_annual_absolute": [
+        750.0,
+        4200.0
       ]
     }
   }

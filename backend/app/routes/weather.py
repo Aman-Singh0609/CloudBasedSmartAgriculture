@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from flask import Blueprint, current_app, request, session
 
@@ -38,9 +38,7 @@ def current_weather():
         reading = services.weather.get_current(city)
     except AppError as exc:
         if exc.status_code >= 500:
-            services.audit.record(
-                "weather.provider_failure", outcome="failure", details={"error_code": exc.code}
-            )
+            services.audit.record("weather.provider_failure", outcome="failure", details={"error_code": exc.code})
         raise
 
     observed_at = isoformat_utc(reading.observed_at)
@@ -52,7 +50,7 @@ def current_weather():
         "temperature": reading.temperature,
         "humidity": reading.humidity,
         "observed_at": observed_at,
-        "fetched_at": isoformat_utc(datetime.now(timezone.utc)),
+        "fetched_at": isoformat_utc(datetime.now(UTC)),
     }
 
     return success_response(

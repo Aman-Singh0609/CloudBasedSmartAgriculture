@@ -3,3 +3,8 @@
 pytest>=8,<10
 pytest-cov>=5
 mongomock>=4.3,<5
+# Lint/format: `python -m ruff check . && python -m ruff format --check .`
+# Security checks: `python -m pip_audit -r requirements.txt` and `python -m bandit -r app`
+ruff>=0.8
+pip-audit>=2.7
+bandit>=1.7

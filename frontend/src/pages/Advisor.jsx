@@ -1,4 +1,4 @@
-// Crop Advisor: the seven-reading form, weather lookup and submission.
+// Crop Advisor: the seven-reading form, climate lookup and submission.
 
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -8,7 +8,24 @@ import { useConfig } from "../context/ConfigContext.jsx";
 import { checkReading, formatNumber } from "../lib/validation.js";
 
 const GROUP_ICONS = { nutrients: "flask", condition: "layers", climate: "sun" };
+// A current-weather lookup fills two readings; climate averages fill all three.
 const WEATHER_FIELDS = ["temperature", "humidity"];
+const CLIMATE_FIELDS = ["temperature", "humidity", "rainfall"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const lookupFields = (data) => (data?.source === "climate_api" ? CLIMATE_FIELDS : WEATHER_FIELDS);
 
 function ReadingField({ spec, value, result, showEmpty, touched, forced, source, onChange, onBlur }) {
   let level = result.level;
@@ -24,7 +41,9 @@ function ReadingField({ spec, value, result, showEmpty, touched, forced, source,
   const messageId = `${spec.key}-message`;
 
   return (
-    <div className={`field field--reading${level === "error" ? " is-invalid" : ""}${level === "warning" ? " is-warning" : ""}`}>
+    <div
+      className={`field field--reading${level === "error" ? " is-invalid" : ""}${level === "warning" ? " is-warning" : ""}`}
+    >
       <div className="field__head">
         <label className="label" htmlFor={spec.key}>
           {spec.label}
@@ -58,28 +77,28 @@ function ReadingField({ spec, value, result, showEmpty, touched, forced, source,
         ) : null}
       </div>
       <div className="field__foot">
-      <span className="field__range" id={`${spec.key}-range`}>
-        Allowed {formatNumber(spec.hard_min)}–{formatNumber(spec.hard_max)}
-        {spec.unit ? ` ${spec.unit}` : ""}. Model reference range {formatNumber(spec.model_min)}–
-        {formatNumber(spec.model_max)}.
-      </span>
-      {source ? (
-        <span className={`source-tag${source.fromWeather ? "" : " source-tag--manual"}`}>
-          <Icon name={source.fromWeather ? "cloud" : "user"} />
-          {source.fromWeather ? `From weather service: ${source.location}` : "Edited by you"}
+        <span className="field__range" id={`${spec.key}-range`}>
+          Allowed {formatNumber(spec.hard_min)}–{formatNumber(spec.hard_max)}
+          {spec.unit ? ` ${spec.unit}` : ""}. Model reference range {formatNumber(spec.model_min)}–
+          {formatNumber(spec.model_max)}.
         </span>
-      ) : null}
-      <span
-        className={`field__message${level === "error" || level === "warning" ? ` field__message--${level}` : ""}`}
-        id={messageId}
-      >
-        {message && (level === "error" || level === "warning") ? (
-          <>
-            <Icon name={level === "error" ? "error" : "alert"} />
-            <span>{message}</span>
-          </>
+        {source ? (
+          <span className={`source-tag${source.fromWeather ? "" : " source-tag--manual"}`}>
+            <Icon name={source.fromWeather ? "cloud" : "user"} />
+            {source.fromWeather ? `${source.prefix}: ${source.location}` : "Edited by you"}
+          </span>
         ) : null}
-      </span>
+        <span
+          className={`field__message${level === "error" || level === "warning" ? ` field__message--${level}` : ""}`}
+          id={messageId}
+        >
+          {message && (level === "error" || level === "warning") ? (
+            <>
+              <Icon name={level === "error" ? "error" : "alert"} />
+              <span>{message}</span>
+            </>
+          ) : null}
+        </span>
       </div>
     </div>
   );
@@ -184,6 +203,117 @@ function WeatherLookup({ enabled, onFetched }) {
   );
 }
 
+function ClimateLookup({ onFetched }) {
+  const [city, setCity] = useState("");
+  const [startMonth, setStartMonth] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState({ kind: "", text: "" });
+  const inputRef = useRef(null);
+
+  const lookUp = async () => {
+    if (busy) return;
+    const name = city.trim();
+    if (name.length < 2) {
+      setStatus({ kind: "error", text: "Enter a town or city name first." });
+      inputRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setStatus({ kind: "", text: `Looking up climate records for ${name}…` });
+    try {
+      const data = await api.climate(name, startMonth);
+      onFetched(data);
+      const period = data.start_month ? data.period : "the whole year";
+      setStatus({
+        kind: "ok",
+        text:
+          `Filled in for ${data.location}: average temperature and humidity for ${period}, and rainfall in an ` +
+          `average month (${formatNumber(data.annual_rainfall)} mm a year ÷ 12). Averages of ${data.years}.`,
+      });
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text:
+          error instanceof ApiError
+            ? error.status === 0
+              ? `${error.message} You can still enter the climate values yourself.`
+              : error.message
+            : "The climate lookup failed. Please enter the climate values yourself.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="weather-box">
+      <div className="weather-box__row">
+        <div className="field">
+          <label className="label" htmlFor="climate-city">
+            Fill in from climate records <span className="label__unit">(optional)</span>
+          </label>
+          <span className="field__hint" id="climate-city-hint">
+            Enter your town or city. All three climate readings are filled in with three-year averages.
+          </span>
+          <input
+            ref={inputRef}
+            className="input"
+            id="climate-city"
+            type="text"
+            maxLength={80}
+            autoComplete="address-level2"
+            placeholder="e.g. Pune"
+            value={city}
+            aria-describedby="climate-city-hint climate-status"
+            onChange={(event) => setCity(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter here runs the lookup instead of submitting the whole form.
+              if (event.key === "Enter") {
+                event.preventDefault();
+                lookUp();
+              }
+            }}
+          />
+        </div>
+        <div className="field weather-box__season">
+          <label className="label" htmlFor="climate-season">
+            Growing season
+          </label>
+          <span className="field__hint" id="climate-season-hint">
+            Four months from the month you sow.
+          </span>
+          <select
+            className="select"
+            id="climate-season"
+            value={startMonth}
+            aria-describedby="climate-season-hint"
+            onChange={(event) => setStartMonth(event.target.value)}
+          >
+            <option value="">Whole year</option>
+            {MONTHS.map((month, index) => (
+              <option key={month} value={String(index + 1)}>
+                Sowing in {month}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button className="btn btn--secondary" type="button" onClick={lookUp} disabled={busy}>
+          {busy ? <Spinner /> : <Icon name="cloud" />} {busy ? "Looking up…" : "Look up climate"}
+        </button>
+      </div>
+      <p
+        className={`weather-box__status${status.kind ? ` is-${status.kind}` : ""}`}
+        id="climate-status"
+        role="status"
+        aria-live="polite"
+      >
+        {status.text}
+      </p>
+      <p className="weather-box__credit">Weather data by Open-Meteo.com</p>
+    </div>
+  );
+}
+
 function AdvisorForm({ config }) {
   const navigate = useNavigate();
   const specs = config.features;
@@ -219,17 +349,18 @@ function AdvisorForm({ config }) {
     serverErrors[spec.key] ? { level: "error", message: serverErrors[spec.key] } : results[spec.key];
 
   const sourceFor = (key) => {
-    if (!weather || !WEATHER_FIELDS.includes(key) || typeof weather[key] !== "number") return null;
+    if (!weather || !lookupFields(weather).includes(key) || typeof weather[key] !== "number") return null;
     const current = Number.parseFloat(values[key]);
     const fromWeather = Number.isFinite(current) && Math.abs(current - weather[key]) < 0.05;
-    return { fromWeather, location: weather.location };
+    const prefix = weather.source === "climate_api" ? "Climate average" : "From weather service";
+    return { fromWeather, prefix, location: weather.location };
   };
 
   const onWeather = (data) => {
     setWeather(data);
     setValues((current) => {
       const next = { ...current };
-      WEATHER_FIELDS.forEach((key) => {
+      lookupFields(data).forEach((key) => {
         if (typeof data[key] === "number") next[key] = formatNumber(data[key]);
       });
       return next;
@@ -300,7 +431,13 @@ function AdvisorForm({ config }) {
             </legend>
             <p className="card__hint field-group__hint">{group.hint}</p>
 
-            {group.key === "climate" ? <WeatherLookup enabled={config.weather_enabled} onFetched={onWeather} /> : null}
+            {group.key === "climate" ? (
+              config.climate_enabled ? (
+                <ClimateLookup onFetched={onWeather} />
+              ) : (
+                <WeatherLookup enabled={config.weather_enabled} onFetched={onWeather} />
+              )
+            ) : null}
 
             <div className={`field-grid ${fields.length >= 3 ? "field-grid--3" : "field-grid--2"}`}>
               {fields.map((spec) => (
@@ -320,10 +457,17 @@ function AdvisorForm({ config }) {
             </div>
 
             {group.key === "climate" ? (
-              <p className="small muted field-group__note">
-                <Icon name="info" /> Rainfall is never filled in from the weather lookup: the weather service reports
-                only the last hour, while the model expects typical rainfall for the growing period.
-              </p>
+              config.climate_enabled ? (
+                <p className="small muted field-group__note">
+                  <Icon name="info" /> Rainfall is the average for one month where you farm: the yearly total divided by
+                  12. The model was trained on that scale, so a season or yearly total would mislead it.
+                </p>
+              ) : (
+                <p className="small muted field-group__note">
+                  <Icon name="info" /> Rainfall is never filled in from the weather lookup: the weather service reports
+                  only the last hour, while the model expects typical rainfall for the growing period.
+                </p>
+              )
             ) : null}
           </fieldset>
         );
@@ -392,7 +536,8 @@ export default function Advisor() {
                 <strong>A soil test report</strong> for nitrogen, phosphorus, potassium and pH.
               </li>
               <li>
-                <strong>Typical temperature, humidity and rainfall</strong> for the season you plan to grow in.
+                <strong>Typical temperature, humidity and rainfall</strong> where you farm. Type your town to fill them
+                in from three years of weather records.
               </li>
               <li>
                 Values outside the <em>model reference range</em> are accepted, but the result is marked as less
@@ -415,9 +560,8 @@ export default function Advisor() {
               <Icon name="shield" /> Advisory only
             </h2>
             <p className="small muted">
-              The recommendation is based only on these seven readings. It cannot consider markets, pests,
-              irrigation, soil texture or future weather. Your analysis is saved to your account so you can return to
-              it.
+              The recommendation is based only on these seven readings. It cannot consider markets, pests, irrigation,
+              soil texture or future weather. Your analysis is saved to your account so you can return to it.
             </p>
           </div>
         </aside>

@@ -153,7 +153,13 @@ export function StatusChip({ status, label }) {
 export function ShareBar({ value, className = "" }) {
   const width = Math.max(0, Math.min(100, Math.round((value || 0) * 1000) / 10));
   return (
-    <svg className={`bar ${className}`.trim()} viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <svg
+      className={`bar ${className}`.trim()}
+      viewBox="0 0 100 10"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+    >
       <rect className="bar__track" width="100" height="10" />
       <rect className="bar__fill" width={width} height="10" />
     </svg>
@@ -235,6 +241,7 @@ export function PageError({ title, message, onRetry, children }) {
  */
 export function ConfirmDialog({ open, title, children, confirmLabel, busy, onConfirm, onCancel }) {
   const ref = useRef(null);
+  const cancelRef = useRef(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -243,6 +250,8 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busy, onCon
     if (open && !dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
+      // Start on "Cancel": the safe choice for a destructive action.
+      cancelRef.current?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -261,7 +270,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, busy, onCon
       <h2 id={titleId}>{title}</h2>
       {children}
       <div className="dialog__actions">
-        <button className="btn btn--ghost" type="button" onClick={onCancel} disabled={busy} autoFocus>
+        <button className="btn btn--ghost" type="button" onClick={onCancel} disabled={busy} ref={cancelRef}>
           Cancel
         </button>
         <button className="btn btn--danger" type="button" onClick={onConfirm} disabled={busy}>

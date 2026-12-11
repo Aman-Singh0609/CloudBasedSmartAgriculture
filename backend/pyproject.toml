@@ -1,0 +1,49 @@
+# Tool configuration for the backend. Dependencies live in requirements*.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["backups", ".venv"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import order
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "S",        # bandit security rules
+    "SIM",      # simplifications
+    "C4",       # comprehensions
+    "RUF",      # ruff-specific
+    "PL",       # pylint subset
+    "DTZ",      # timezone-aware datetimes
+    "LOG", "G", # logging
+]
+ignore = [
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004",  # complexity/magic numbers: judged in review
+    "PLC0415",  # local imports are used deliberately for optional or heavy modules
+    "RUF001", "RUF002", "RUF003",  # en dashes and ellipses in user-facing text are intentional
+    "S101",     # assert (tests)
+    "G004",
+    "E501",     # line length is the formatter's job; long user-facing strings stay whole
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "DTZ", "B011", "B905", "SIM117", "PLW0603", "UP031", "RUF005", "RUF012", "RUF059"]
+"scripts/**" = ["S603", "S607", "T201", "DTZ"]
+"migrations/**" = ["DTZ"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "migrations", "tests"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true

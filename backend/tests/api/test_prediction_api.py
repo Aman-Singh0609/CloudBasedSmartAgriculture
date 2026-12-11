@@ -1,6 +1,6 @@
 """Creating, listing, reading and deleting crop analyses."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from bson import ObjectId
@@ -10,9 +10,28 @@ from app.models.features import FEATURES
 from tests.conftest import RICE_INPUTS, assert_error, assert_success, predict_json, register_and_login
 
 CROP_LABELS = [
-    "rice", "maize", "chickpea", "kidneybeans", "pigeonpeas", "mothbeans", "mungbean", "blackgram",
-    "lentil", "pomegranate", "banana", "mango", "grapes", "watermelon", "muskmelon", "apple",
-    "orange", "papaya", "coconut", "cotton", "jute", "coffee",
+    "rice",
+    "maize",
+    "chickpea",
+    "kidneybeans",
+    "pigeonpeas",
+    "mothbeans",
+    "mungbean",
+    "blackgram",
+    "lentil",
+    "pomegranate",
+    "banana",
+    "mango",
+    "grapes",
+    "watermelon",
+    "muskmelon",
+    "apple",
+    "orange",
+    "papaya",
+    "coconut",
+    "cotton",
+    "jute",
+    "coffee",
 ]
 
 
@@ -40,7 +59,9 @@ def test_valid_prediction_returns_the_full_result(auth_client):
 
 def test_alternatives_are_ranked_and_capped_at_three(auth_client):
     # A point between rice and jute, where the model splits its vote.
-    data = assert_success(predict_json(auth_client, nitrogen=80, potassium=40, temperature=25, humidity=82, ph=6.8, rainfall=190), 201)
+    data = assert_success(
+        predict_json(auth_client, nitrogen=80, potassium=40, temperature=25, humidity=82, ph=6.8, rainfall=190), 201
+    )
     alternatives = data["alternatives"]
     assert 1 <= len(alternatives) <= 3
     probabilities = [alt["probability"] for alt in alternatives]
@@ -79,13 +100,19 @@ def test_prediction_is_saved_for_the_user(auth_client, db, user_id):
     assert stored["confidence"] == data["confidence"]
     assert stored["inputs"]["ph"] == 6.5
     assert stored["created_at"].tzinfo is not None
-    assert abs(datetime.now(timezone.utc) - stored["created_at"]) < timedelta(seconds=30)
+    assert abs(datetime.now(UTC) - stored["created_at"]) < timedelta(seconds=30)
     assert db["predictions"].count_documents({}) == 1
 
 
 def test_client_cannot_choose_the_owner_or_the_result(auth_client, db, user_id):
     data = assert_success(
-        predict_json(auth_client, user_id="000000000000000000000000", recommended_crop="coffee", confidence=1, input_sources={"rainfall": "weather_api"}),
+        predict_json(
+            auth_client,
+            user_id="000000000000000000000000",
+            recommended_crop="coffee",
+            confidence=1,
+            input_sources={"rainfall": "weather_api"},
+        ),
         201,
     )
     stored = db["predictions"].find_one({})
@@ -113,7 +140,10 @@ def test_non_numeric_field_is_rejected(auth_client, db, bad):
 @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
 def test_json_nan_and_infinity_literals_are_rejected(auth_client, db, literal):
     """Python's JSON parser accepts these non-standard literals; the validator must not."""
-    body = '{"nitrogen": %s, "phosphorus": 42, "potassium": 43, "temperature": 20.8, "humidity": 82, "ph": 6.5, "rainfall": 202.9}' % literal
+    body = (
+        '{"nitrogen": %s, "phosphorus": 42, "potassium": 43, "temperature": 20.8, "humidity": 82, "ph": 6.5, "rainfall": 202.9}'
+        % literal
+    )
     response = auth_client.post("/api/predictions", data=body, content_type="application/json")
     assert response.status_code in (400, 422)
     assert response.get_json()["success"] is False
@@ -131,7 +161,15 @@ def test_negative_values_are_rejected(auth_client, field, value):
 
 @pytest.mark.parametrize(
     "field,value",
-    [("ph", 14.5), ("humidity", 101), ("temperature", 75), ("temperature", -40), ("nitrogen", 5000), ("rainfall", 1e12), ("potassium", 401)],
+    [
+        ("ph", 14.5),
+        ("humidity", 101),
+        ("temperature", 75),
+        ("temperature", -40),
+        ("nitrogen", 5000),
+        ("rainfall", 1e12),
+        ("potassium", 401),
+    ],
 )
 def test_out_of_range_values_are_rejected(auth_client, field, value):
     error = assert_error(predict_json(auth_client, **{field: value}), 422, "INVALID_INPUT")
@@ -155,7 +193,12 @@ def test_values_outside_the_model_range_are_flagged_not_hidden(auth_client):
 
 def test_low_confidence_results_carry_a_warning(auth_client):
     # Readings chosen to sit between several crops.
-    data = assert_success(predict_json(auth_client, nitrogen=50, phosphorus=50, potassium=50, temperature=25, humidity=60, ph=6.5, rainfall=100), 201)
+    data = assert_success(
+        predict_json(
+            auth_client, nitrogen=50, phosphorus=50, potassium=50, temperature=25, humidity=60, ph=6.5, rainfall=100
+        ),
+        201,
+    )
     if data["confidence"] < 0.5:
         assert data["confidence_band"] == "low"
         assert any("does not strongly favour" in warning for warning in data["warnings"])
@@ -172,7 +215,9 @@ def test_perennial_crops_carry_a_long_term_warning(auth_client, crop_midpoints):
 def test_wording_never_promises_success(auth_client):
     body = predict_json(auth_client).get_data(as_text=True).lower()
     for phrase in ("chance your crop will succeed", "guarantee", "will succeed", "probability of success"):
-        assert phrase not in body or phrase == "guarantee" and "does not guarantee" in body or "not the chance" in body
+        assert (
+            phrase not in body or (phrase == "guarantee" and "does not guarantee" in body) or "not the chance" in body
+        )
 
 
 def test_model_unavailable_returns_503_and_saves_nothing(app, auth_client, db, monkeypatch):
@@ -187,8 +232,12 @@ def test_model_unavailable_returns_503_and_saves_nothing(app, auth_client, db, m
 
 def test_prediction_requires_json_body(auth_client):
     assert_error(auth_client.post("/api/predictions", data=dict(RICE_INPUTS)), 415, "UNSUPPORTED_MEDIA_TYPE")
-    assert_error(auth_client.post("/api/predictions", data="[1,2,3]", content_type="application/json"), 400, "BAD_REQUEST")
-    assert_error(auth_client.post("/api/predictions", data="{oops", content_type="application/json"), 400, "BAD_REQUEST")
+    assert_error(
+        auth_client.post("/api/predictions", data="[1,2,3]", content_type="application/json"), 400, "BAD_REQUEST"
+    )
+    assert_error(
+        auth_client.post("/api/predictions", data="{oops", content_type="application/json"), 400, "BAD_REQUEST"
+    )
 
 
 def test_oversized_body_is_rejected(auth_client):
@@ -239,22 +288,26 @@ def test_users_cannot_read_or_delete_each_others_predictions(auth_client, other_
 
 
 def test_legacy_predictions_without_confidence_are_described_honestly(auth_client, db, user_id):
-    legacy_id = db["predictions"].insert_one(
-        {
-            "schema_version": 2,
-            "user_id": user_id,
-            "inputs": {key: float(value) for key, value in RICE_INPUTS.items()},
-            "input_sources": {},
-            "weather": None,
-            "recommended_crop": "rice",
-            "confidence": None,
-            "alternatives": [],
-            "out_of_range_fields": [],
-            "model": None,
-            "created_at": datetime.now(timezone.utc),
-            "_legacy_v1": True,
-        }
-    ).inserted_id
+    legacy_id = (
+        db["predictions"]
+        .insert_one(
+            {
+                "schema_version": 2,
+                "user_id": user_id,
+                "inputs": {key: float(value) for key, value in RICE_INPUTS.items()},
+                "input_sources": {},
+                "weather": None,
+                "recommended_crop": "rice",
+                "confidence": None,
+                "alternatives": [],
+                "out_of_range_fields": [],
+                "model": None,
+                "created_at": datetime.now(UTC),
+                "_legacy_v1": True,
+            }
+        )
+        .inserted_id
+    )
     data = assert_success(auth_client.get(f"/api/predictions/{legacy_id}"))
     assert data["confidence"] is None
     assert data["confidence_band"] == "unknown"
@@ -265,7 +318,14 @@ def test_legacy_predictions_without_confidence_are_described_honestly(auth_clien
 def test_empty_history(auth_client):
     data = assert_success(auth_client.get("/api/predictions"))
     assert data["items"] == []
-    assert data["pagination"] == {"page": 1, "per_page": 10, "total": 0, "total_pages": 1, "has_previous": False, "has_next": False}
+    assert data["pagination"] == {
+        "page": 1,
+        "per_page": 10,
+        "total": 0,
+        "total_pages": 1,
+        "has_previous": False,
+        "has_next": False,
+    }
     assert assert_success(auth_client.get("/api/predictions/trends"))["trends"] == []
 
 
@@ -283,7 +343,7 @@ def test_history_lists_only_the_users_own_records_newest_first(auth_client, othe
 
 
 def test_pagination(auth_client, db, user_id):
-    base = datetime.now(timezone.utc) - timedelta(days=1)
+    base = datetime.now(UTC) - timedelta(days=1)
     db["predictions"].insert_many(
         [
             {
@@ -301,7 +361,14 @@ def test_pagination(auth_client, db, user_id):
     )
     page1 = assert_success(auth_client.get("/api/predictions"))
     assert len(page1["items"]) == 10
-    assert page1["pagination"] == {"page": 1, "per_page": 10, "total": 25, "total_pages": 3, "has_previous": False, "has_next": True}
+    assert page1["pagination"] == {
+        "page": 1,
+        "per_page": 10,
+        "total": 25,
+        "total_pages": 3,
+        "has_previous": False,
+        "has_next": True,
+    }
 
     page3 = assert_success(auth_client.get("/api/predictions?page=3"))
     assert len(page3["items"]) == 5
@@ -319,7 +386,17 @@ def test_pagination(auth_client, db, user_id):
     assert assert_success(auth_client.get("/api/predictions?page=9"))["items"] == []
 
 
-@pytest.mark.parametrize("query,field", [("page=0", "page"), ("page=abc", "page"), ("page=-1", "page"), ("per_page=51", "per_page"), ("per_page=0", "per_page"), ("per_page=x", "per_page")])
+@pytest.mark.parametrize(
+    "query,field",
+    [
+        ("page=0", "page"),
+        ("page=abc", "page"),
+        ("page=-1", "page"),
+        ("per_page=51", "per_page"),
+        ("per_page=0", "per_page"),
+        ("per_page=x", "per_page"),
+    ],
+)
 def test_invalid_paging_parameters_are_rejected(auth_client, query, field):
     error = assert_error(auth_client.get(f"/api/predictions?{query}"), 422, "INVALID_INPUT")
     assert field in error["details"]
@@ -356,8 +433,15 @@ def test_history_survives_logout_and_login(app, db):
 
 
 def test_unusual_combination_is_flagged_and_shown_as_low_reliability(auth_client):
-    odd = {"nitrogen": 101, "phosphorus": 66, "potassium": 129, "ph": 4.7,
-           "temperature": 12.2, "humidity": 19.6, "rainfall": 173.9}
+    odd = {
+        "nitrogen": 101,
+        "phosphorus": 66,
+        "potassium": 129,
+        "ph": 4.7,
+        "temperature": 12.2,
+        "humidity": 19.6,
+        "rainfall": 173.9,
+    }
     data = assert_success(predict_json(auth_client, odd), 201)
     assert data["input_check"] == {"unusual_combination": True}
     assert data["confidence_band"] == "low"
@@ -374,7 +458,8 @@ def test_crop_outside_agronomic_limits_is_flagged(auth_client, prediction_servic
     from app.models.schemas import CropProbability, ModelPrediction
 
     monkeypatch.setattr(
-        prediction_service, "predict",
+        prediction_service,
+        "predict",
         lambda inputs: ModelPrediction("rice", 0.95, (CropProbability("maize", 0.03),)),
     )
     data = assert_success(predict_json(auth_client, temperature=43.0), 201)
@@ -386,4 +471,4 @@ def test_crop_outside_agronomic_limits_is_flagged(auth_client, prediction_servic
 
 def test_normal_result_has_no_agronomic_violations(auth_client):
     data = assert_success(predict_json(auth_client), 201)
-    assert data["agronomic_check"] == {"source": "FAO EcoCrop", "violations": []}
+    assert data["agronomic_check"] == {"source": "FAO EcoCrop", "violations": [], "rainfall": None}

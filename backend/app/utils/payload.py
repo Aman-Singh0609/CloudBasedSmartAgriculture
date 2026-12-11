@@ -16,7 +16,20 @@ def request_payload() -> dict:
     """
     if not request.is_json:
         raise UnsupportedMediaTypeError()
-    data = request.get_json(silent=True)
+    data = parse_json_body()
     if not isinstance(data, dict):
         raise BadRequestError("The request body must be a valid JSON object.")
     return data
+
+
+def parse_json_body():
+    """Parse the JSON body, returning None for anything that cannot be parsed.
+
+    A body nested thousands of levels deep makes the JSON parser raise
+    ``RecursionError`` (not the ``ValueError`` Flask expects), which would
+    otherwise surface as a 500. It is treated like any other malformed body.
+    """
+    try:
+        return request.get_json(silent=True)
+    except RecursionError:
+        return None

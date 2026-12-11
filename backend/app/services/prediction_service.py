@@ -65,7 +65,7 @@ class PredictionService:
                 return True
             try:
                 self._load()
-            except Exception as exc:  # noqa: BLE001 - any failure means "unavailable"
+            except Exception as exc:
                 self._model = None
                 self._load_error = str(exc)
                 logger.error(
@@ -84,9 +84,7 @@ class PredictionService:
 
         digest = hashlib.sha256(self._model_path.read_bytes()).hexdigest()
         if not hmac.compare_digest(digest, self._expected_sha256):
-            raise ValueError(
-                "model file checksum does not match MODEL_SHA256; refusing to unpickle an unverified file"
-            )
+            raise ValueError("model file checksum does not match MODEL_SHA256; refusing to unpickle an unverified file")
 
         # Imported lazily so a missing ML stack degrades to "model unavailable".
         import joblib
@@ -181,7 +179,7 @@ class PredictionService:
         trees = self._model.named_estimators_["et"]
         return {
             key: round(float(weight), 4)
-            for key, weight in zip(self._feature_order, trees.feature_importances_)
+            for key, weight in zip(self._feature_order, trees.feature_importances_, strict=True)
         }
 
     def is_unusual_combination(self, inputs: dict[str, float]) -> bool:

@@ -31,7 +31,11 @@ _STATUS_LABELS = {
 
 # Conventional descriptive pH classes: (upper bound exclusive, label, description).
 _PH_CLASSES = (
-    (4.5, "Extremely acidic", "Very few crops tolerate soil this acidic; nutrients such as phosphorus become unavailable."),
+    (
+        4.5,
+        "Extremely acidic",
+        "Very few crops tolerate soil this acidic; nutrients such as phosphorus become unavailable.",
+    ),
     (5.5, "Strongly acidic", "Many crops struggle; liming is commonly used to raise pH."),
     (6.5, "Slightly acidic", "Suitable for most crops; many nutrients are readily available."),
     (7.5, "Neutral", "Suitable for most crops."),
@@ -70,8 +74,7 @@ _TIPS = {
         "very high levels can interfere with magnesium and calcium uptake."
     ),
     ("ph", STATUS_BELOW): (
-        "The soil is more acidic than is typical for {crop}. Agricultural lime is commonly used "
-        "to raise soil pH."
+        "The soil is more acidic than is typical for {crop}. Agricultural lime is commonly used to raise soil pH."
     ),
     ("ph", STATUS_ABOVE): (
         "The soil is more alkaline than is typical for {crop}. Gypsum, elemental sulphur or added "
@@ -93,8 +96,7 @@ _TIPS = {
         "air movement between plants."
     ),
     ("rainfall", STATUS_BELOW): (
-        "Rainfall is lower than is typical for {crop}. The crop would depend on irrigation to make "
-        "up the difference."
+        "Rainfall is lower than is typical for {crop}. The crop would depend on irrigation to make up the difference."
     ),
     ("rainfall", STATUS_ABOVE): (
         "Rainfall is higher than is typical for {crop}. Good field drainage becomes important."
@@ -250,9 +252,7 @@ class SoilService:
     """Compares a set of readings with the typical conditions for one crop."""
 
     def assess(self, inputs: dict[str, float], crop: CropInfo) -> SoilAssessment:
-        readings = tuple(
-            _assess_reading(spec, inputs[spec.key], *crop.typical_ranges[spec.key]) for spec in FEATURES
-        )
+        readings = tuple(_assess_reading(spec, inputs[spec.key], *crop.typical_ranges[spec.key]) for spec in FEATURES)
         tips = tuple(
             _TIPS[(reading.key, reading.status)].format(crop=crop.name.lower())
             for reading in readings

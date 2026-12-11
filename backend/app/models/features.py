@@ -152,7 +152,7 @@ FEATURES: tuple[FeatureSpec, ...] = (
         model_max=298.6,
         step=0.1,
         example=202.9,
-        help="Typical rainfall for the growing period. This is not a last-hour or single-day reading.",
+        help="Average rainfall in one month where you farm: the yearly total divided by 12.",
     ),
 )
 
@@ -161,7 +161,8 @@ FEATURES_BY_KEY: dict[str, FeatureSpec] = {spec.key: spec for spec in FEATURES}
 MODEL_NAME_TO_KEY: dict[str, str] = {spec.model_name: spec.key for spec in FEATURES}
 
 SOURCE_MANUAL = "manual"
-SOURCE_WEATHER_API = "weather_api"
+SOURCE_WEATHER_API = "weather_api"  # current conditions (snapshot)
+SOURCE_CLIMATE_API = "climate_api"  # multi-year averages
 
 
 def format_number(value: float) -> str:

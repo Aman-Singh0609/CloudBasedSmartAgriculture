@@ -81,9 +81,7 @@ def database_name_from_uri(uri: str) -> str | None:
 def resolve_environment(env_name: str | None, environ: Mapping[str, str]) -> str:
     name = (env_name or environ.get("FLASK_ENV") or "development").strip().lower()
     if name not in ENVIRONMENTS:
-        raise ConfigError(
-            f"Unknown environment '{name}'. FLASK_ENV must be one of: {', '.join(ENVIRONMENTS)}."
-        )
+        raise ConfigError(f"Unknown environment '{name}'. FLASK_ENV must be one of: {', '.join(ENVIRONMENTS)}.")
     return name
 
 
@@ -110,6 +108,11 @@ def load_config(env_name: str | None = None, environ: Mapping[str, str] | None =
         "PERMANENT_SESSION_LIFETIME": timedelta(
             hours=_as_int("SESSION_LIFETIME_HOURS", environ.get("SESSION_LIFETIME_HOURS"), 12, minimum=1)
         ),
+        # Hard cap counted from login; activity cannot extend a session past it.
+        "SESSION_ABSOLUTE_LIFETIME_SECONDS": 24
+        * 60
+        * 60
+        * _as_int("SESSION_ABSOLUTE_LIFETIME_DAYS", environ.get("SESSION_ABSOLUTE_LIFETIME_DAYS"), 7, minimum=1),
         # --- Request limits -----------------------------------------------
         "MAX_CONTENT_LENGTH": 64 * 1024,
         "MAX_FORM_MEMORY_SIZE": 64 * 1024,
@@ -135,12 +138,16 @@ def load_config(env_name: str | None = None, environ: Mapping[str, str] | None =
         "MODEL_PATH": environ.get("MODEL_PATH", str(BASE_DIR / "crop_recommendation_model.pkl")),
         "MODEL_SHA256": environ.get("MODEL_SHA256", BUNDLED_MODEL_SHA256).strip().lower(),
         # --- Weather provider ---------------------------------------------
-        "WEATHER_API_BASE_URL": environ.get(
-            "WEATHER_API_BASE_URL", "https://api.openweathermap.org/data/2.5/weather"
-        ),
+        "WEATHER_API_BASE_URL": environ.get("WEATHER_API_BASE_URL", "https://api.openweathermap.org/data/2.5/weather"),
         "WEATHER_CONNECT_TIMEOUT_SECONDS": 3.05,
         "WEATHER_READ_TIMEOUT_SECONDS": 6.0,
         "WEATHER_CACHE_TTL_SECONDS": 600,
+        # --- Climate averages (Open-Meteo: free, no API key) ---------------
+        "CLIMATE_LOOKUP_ENABLED": _as_bool(environ.get("CLIMATE_LOOKUP_ENABLED"), True),
+        "CLIMATE_GEOCODE_URL": environ.get("CLIMATE_GEOCODE_URL", "https://geocoding-api.open-meteo.com/v1/search"),
+        "CLIMATE_ARCHIVE_URL": environ.get("CLIMATE_ARCHIVE_URL", "https://archive-api.open-meteo.com/v1/archive"),
+        # --- MongoDB connection pool --------------------------------------
+        "MONGO_MAX_POOL_SIZE": _as_int("MONGO_MAX_POOL_SIZE", environ.get("MONGO_MAX_POOL_SIZE"), 50, minimum=1),
         # --- Password reset / mail ----------------------------------------
         "PASSWORD_RESET_TOKEN_TTL_MINUTES": 30,
         "MAIL_FROM": environ.get("MAIL_FROM", ""),
@@ -151,9 +158,7 @@ def load_config(env_name: str | None = None, environ: Mapping[str, str] | None =
         "SMTP_USE_TLS": _as_bool(environ.get("SMTP_USE_TLS"), True),
         # --- Deployment ---------------------------------------------------
         "APP_BASE_URL": environ.get("APP_BASE_URL", "http://localhost:5173").rstrip("/"),
-        "TRUSTED_PROXY_COUNT": _as_int(
-            "TRUSTED_PROXY_COUNT", environ.get("TRUSTED_PROXY_COUNT"), 0, minimum=0
-        ),
+        "TRUSTED_PROXY_COUNT": _as_int("TRUSTED_PROXY_COUNT", environ.get("TRUSTED_PROXY_COUNT"), 0, minimum=0),
         "LOG_LEVEL": environ.get("LOG_LEVEL", "INFO").upper(),
         # Compiled React app. Served by this backend when the directory exists.
         "FRONTEND_DIST": environ.get("FRONTEND_DIST", str(BASE_DIR.parent / "frontend" / "dist")),
@@ -167,6 +172,7 @@ def load_config(env_name: str | None = None, environ: Mapping[str, str] | None =
     _configure_database(config, env, environ)
     _configure_weather(config, environ, warnings)
     _configure_mail(config, env, environ, warnings)
+    _configure_ai(config, environ, warnings)
 
     if env == "production":
         if not _as_bool(environ.get("SESSION_COOKIE_SECURE"), True):
@@ -268,6 +274,11 @@ def _configure_weather(config: dict, environ: Mapping[str, str], warnings: list[
     if not base_url.startswith("https://") and not is_local:
         raise ConfigError("WEATHER_API_BASE_URL must use https:// so the API key is never sent in clear text.")
 
+    for name in ("CLIMATE_GEOCODE_URL", "CLIMATE_ARCHIVE_URL"):
+        url = config[name]
+        if not url.startswith("https://") and urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise ConfigError(f"{name} must use https:// so place names are not sent in clear text.")
+
 
 def _configure_mail(config: dict, env: str, environ: Mapping[str, str], warnings: list[str]) -> None:
     default_backend = {"development": "console", "testing": "memory", "production": "disabled"}[env]
@@ -286,7 +297,44 @@ def _configure_mail(config: dict, env: str, environ: Mapping[str, str], warnings
         if env == "production" and not config["APP_BASE_URL"].startswith("https://"):
             raise ConfigError("APP_BASE_URL must be an https:// URL in production when password reset is enabled.")
     if backend == "disabled" and env == "production":
-        warnings.append(
-            "MAIL_BACKEND is disabled; password reset by email is unavailable and its pages return 404."
-        )
+        warnings.append("MAIL_BACKEND is disabled; password reset by email is unavailable and its pages return 404.")
     config["MAIL_BACKEND"] = backend
+
+
+_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "host.docker.internal")
+
+
+def _configure_ai(config: dict, environ: Mapping[str, str], warnings: list[str]) -> None:
+    """Optional language-model explanations (OpenRouter, Ollama or any OpenAI-compatible API)."""
+    from app.services.ai_advisor_service import DEFAULT_BASE_URLS, PROVIDERS
+
+    key = environ.get("AI_API_KEY", "").strip() or environ.get("OPENROUTER_API_KEY", "").strip()
+    key = None if looks_like_placeholder(key) else key
+    default_provider = "openrouter" if key else "disabled"
+    provider = environ.get("AI_PROVIDER", default_provider).strip().lower() or default_provider
+    if provider not in PROVIDERS:
+        raise ConfigError(f"AI_PROVIDER must be one of: {', '.join(PROVIDERS)}.")
+    if config["ENV_NAME"] == "testing" and "AI_PROVIDER" not in environ:
+        provider = "disabled"
+
+    base_url = environ.get("AI_BASE_URL", "").strip() or DEFAULT_BASE_URLS.get(provider, "")
+    if provider == "openai_compatible" and not base_url:
+        raise ConfigError("AI_PROVIDER=openai_compatible requires AI_BASE_URL.")
+    if provider == "openrouter" and not key:
+        warnings.append("AI_PROVIDER is openrouter but no OPENROUTER_API_KEY is set; AI explanations are disabled.")
+    if base_url and key:
+        host = urlsplit(base_url).hostname
+        if not base_url.startswith("https://") and host not in _LOOPBACK_HOSTS:
+            raise ConfigError("AI_BASE_URL must use https:// so the API key is never sent in clear text.")
+
+    models = tuple(m.strip() for m in environ.get("AI_MODELS", "").split(",") if m.strip())
+    config.update(
+        {
+            "AI_PROVIDER": provider,
+            "AI_BASE_URL": base_url or None,
+            "AI_API_KEY": key,
+            "AI_MODELS": models,
+            "AI_TIMEOUT_SECONDS": _as_int("AI_TIMEOUT_SECONDS", environ.get("AI_TIMEOUT_SECONDS"), 45, minimum=5),
+            "AI_MAX_CONCURRENCY": _as_int("AI_MAX_CONCURRENCY", environ.get("AI_MAX_CONCURRENCY"), 4, minimum=1),
+        }
+    )

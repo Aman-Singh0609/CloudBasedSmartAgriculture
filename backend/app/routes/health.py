@@ -9,7 +9,7 @@ infrastructure, connection strings or error text are exposed.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from flask import Blueprint, current_app
 from pymongo.errors import PyMongoError
@@ -68,7 +68,7 @@ def ready():
             "weather": "configured" if services.weather.is_configured else "not_configured",
         },
         "version": __version__,
-        "timestamp": isoformat_utc(datetime.now(timezone.utc)),
+        "timestamp": isoformat_utc(datetime.now(UTC)),
     }
     message = "All required services are available" if healthy else "One or more required services are unavailable"
     return success_response(data, message, 200 if healthy else 503)

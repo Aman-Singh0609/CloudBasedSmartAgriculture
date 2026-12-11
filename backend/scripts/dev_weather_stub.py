@@ -17,6 +17,7 @@ It only ever binds to the loopback address and is never used in production.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import time
@@ -38,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def do_GET(self) -> None:  # noqa: N802 - name required by http.server
+    def do_GET(self) -> None:
         query = parse_qs(urlsplit(self.path).query)
         city = (query.get("q") or [""])[0]
         key = city.strip().lower()
@@ -74,7 +75,5 @@ def serve(port: int = PORT) -> ThreadingHTTPServer:
 if __name__ == "__main__":
     server = serve(int(sys.argv[1]) if len(sys.argv) > 1 else PORT)
     print(f"Weather stub listening on http://{HOST}:{server.server_port}/weather (Ctrl+C to stop)")
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass

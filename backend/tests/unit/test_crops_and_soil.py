@@ -16,9 +16,28 @@ from app.services.soil_service import (
 )
 
 MODEL_LABELS = [
-    "rice", "maize", "chickpea", "kidneybeans", "pigeonpeas", "mothbeans", "mungbean", "blackgram",
-    "lentil", "pomegranate", "banana", "mango", "grapes", "watermelon", "muskmelon", "apple",
-    "orange", "papaya", "coconut", "cotton", "jute", "coffee",
+    "rice",
+    "maize",
+    "chickpea",
+    "kidneybeans",
+    "pigeonpeas",
+    "mothbeans",
+    "mungbean",
+    "blackgram",
+    "lentil",
+    "pomegranate",
+    "banana",
+    "mango",
+    "grapes",
+    "watermelon",
+    "muskmelon",
+    "apple",
+    "orange",
+    "papaya",
+    "coconut",
+    "cotton",
+    "jute",
+    "coffee",
 ]
 
 
@@ -167,7 +186,15 @@ def test_ph_classification_boundaries(ph, label):
 
 @pytest.mark.parametrize(
     "confidence,band",
-    [(None, "unknown"), (0.0, "low"), (0.49, "low"), (0.5, "moderate"), (0.79, "moderate"), (0.8, "high"), (1.0, "high")],
+    [
+        (None, "unknown"),
+        (0.0, "low"),
+        (0.49, "low"),
+        (0.5, "moderate"),
+        (0.79, "moderate"),
+        (0.8, "high"),
+        (1.0, "high"),
+    ],
 )
 def test_confidence_bands(confidence, band):
     assert confidence_band(confidence)[0] == band
@@ -181,7 +208,15 @@ def test_confidence_labels_do_not_promise_success():
 
 
 def _rice_inputs(**overrides):
-    inputs = {"nitrogen": 80, "phosphorus": 45, "potassium": 40, "temperature": 24, "humidity": 82, "ph": 6.5, "rainfall": 220}
+    inputs = {
+        "nitrogen": 80,
+        "phosphorus": 45,
+        "potassium": 40,
+        "temperature": 24,
+        "humidity": 82,
+        "ph": 6.5,
+        "rainfall": 220,
+    }
     inputs.update(overrides)
     return inputs
 

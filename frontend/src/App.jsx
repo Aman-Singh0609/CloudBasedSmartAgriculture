@@ -1,14 +1,17 @@
-import { Component } from "react";
+import { Component, Suspense, lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout.jsx";
 import { PageError, PageLoading } from "./components/ui.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
-import Advisor from "./pages/Advisor.jsx";
 import { ForgotPassword, Login, ResetPassword, Signup } from "./pages/Auth.jsx";
-import History from "./pages/History.jsx";
 import Landing from "./pages/Landing.jsx";
 import NotFound from "./pages/NotFound.jsx";
-import Result from "./pages/Result.jsx";
+
+// Signed-in pages are split into their own chunks, so visitors who only see
+// the home and account pages never download them.
+const Advisor = lazy(() => import("./pages/Advisor.jsx"));
+const History = lazy(() => import("./pages/History.jsx"));
+const Result = lazy(() => import("./pages/Result.jsx"));
 
 /** Catches rendering errors so a bug shows a recoverable message, not a blank page. */
 export class ErrorBoundary extends Component {
@@ -55,9 +58,7 @@ export function RequireAuth({ children }) {
       <PageError
         title={answered ? "Service temporarily unavailable" : "We could not reach the server"}
         message={
-          answered
-            ? error.message
-            : "Your session could not be checked. Please check your connection and try again."
+          answered ? error.message : "Your session could not be checked. Please check your connection and try again."
         }
         onRetry={refresh}
       />
@@ -67,7 +68,7 @@ export function RequireAuth({ children }) {
     const next = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
   }
-  return children;
+  return <Suspense fallback={<PageLoading label="Loading…" />}>{children}</Suspense>;
 }
 
 export default function App() {

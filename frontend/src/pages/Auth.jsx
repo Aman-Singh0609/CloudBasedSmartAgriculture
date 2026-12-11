@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api } from "../api/client.js";
+import SoilScene from "../components/SoilScene.jsx";
 import { Alert, ErrorSummary, Icon, PageLoading, Spinner, TextField, useDocumentTitle } from "../components/ui.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useConfig } from "../context/ConfigContext.jsx";
@@ -37,15 +38,28 @@ function useFocusWhen(condition) {
   return ref;
 }
 
-function AuthCard({ title, intro, children }) {
+const DEFAULT_NOTE = "Crop decision support from your soil test and your local climate.";
+
+/** The form on one side, the soil block on the other (the block is hidden on small screens). */
+function AuthCard({ title, intro, children, crop = "rice", note = DEFAULT_NOTE }) {
   return (
-    <div className="container container--narrow page">
-      <div className="card stack">
-        <div>
-          <h1>{title}</h1>
-          {intro ? <p className="muted">{intro}</p> : null}
+    <div className="auth">
+      <div className="auth__form">
+        <div className="auth__form-inner stack">
+          <div>
+            <h1>{title}</h1>
+            {intro ? <p className="muted">{intro}</p> : null}
+          </div>
+          {children}
         </div>
-        {children}
+      </div>
+      <div className="auth__panel">
+        <SoilScene
+          crop={crop}
+          className="auth__scene"
+          label="Animated illustration: a block of soil cut from a field, with a young crop growing in rows on top, in wind and rain."
+        />
+        <p className="auth__note">{note}</p>
       </div>
     </div>
   );
@@ -116,7 +130,12 @@ export function Signup() {
   };
 
   return (
-    <AuthCard title="Create your account" intro="Save your soil analyses and see how your readings change over time.">
+    <AuthCard
+      title="Create your account"
+      intro="Save your soil analyses and see how your readings change over time."
+      crop="maize"
+      note="Each analysis is kept with its date, so you can watch how your soil changes from one season to the next."
+    >
       {general ? (
         <Alert kind="error" focusOnMount>
           {general}
@@ -125,7 +144,15 @@ export function Signup() {
       <ErrorSummary errors={toErrorList(errors)} summaryRef={summaryRef} />
 
       <form className="stack" onSubmit={onSubmit} noValidate>
-        <TextField id="name" label="Full name" value={values.name} onChange={set("name")} error={errors.name} autoComplete="name" maxLength={80} />
+        <TextField
+          id="name"
+          label="Full name"
+          value={values.name}
+          onChange={set("name")}
+          error={errors.name}
+          autoComplete="name"
+          maxLength={80}
+        />
         <TextField
           id="email"
           label="Email address"
@@ -213,7 +240,12 @@ export function Login() {
   };
 
   return (
-    <AuthCard title="Log in" intro="Welcome back. Log in to run a new analysis or view your history.">
+    <AuthCard
+      title="Log in"
+      intro="Log in to run a new analysis or view your history."
+      crop="rice"
+      note="Your saved analyses and soil trends are where you left them."
+    >
       {error ? (
         <Alert kind="error" focusOnMount key={attempt}>
           {error}
@@ -221,7 +253,15 @@ export function Login() {
       ) : null}
 
       <form className="stack" onSubmit={onSubmit} noValidate>
-        <TextField id="email" label="Email address" type="email" value={email} onChange={setEmail} autoComplete="username" maxLength={254} />
+        <TextField
+          id="email"
+          label="Email address"
+          type="email"
+          value={email}
+          onChange={setEmail}
+          autoComplete="username"
+          maxLength={254}
+        />
         <TextField
           id="password"
           label="Password"
@@ -252,8 +292,8 @@ function ResetUnavailable() {
   return (
     <AuthCard title="Password reset is not available">
       <Alert kind="info">
-        Password reset by email is not set up on this server. Please contact the site administrator if you cannot
-        log in.
+        Password reset by email is not set up on this server. Please contact the site administrator if you cannot log
+        in.
       </Alert>
       <p className="form-footer">
         <Link to="/login">Back to log in</Link>
@@ -314,7 +354,16 @@ export function ForgotPassword() {
         </Alert>
       ) : null}
       <form className="stack" onSubmit={onSubmit} noValidate>
-        <TextField id="email" label="Email address" type="email" value={email} onChange={setEmail} error={error} autoComplete="email" maxLength={254} />
+        <TextField
+          id="email"
+          label="Email address"
+          type="email"
+          value={email}
+          onChange={setEmail}
+          error={error}
+          autoComplete="email"
+          maxLength={254}
+        />
         <SubmitButton busy={busy}>Send reset link</SubmitButton>
       </form>
       <p className="form-footer">

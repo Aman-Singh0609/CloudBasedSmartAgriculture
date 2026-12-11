@@ -36,7 +36,7 @@ import json
 import logging
 import secrets
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from bson import json_util
@@ -51,7 +51,7 @@ MANIFEST_NAME = "manifest.json"
 _PARTIAL_SUFFIX = ".partial"
 _TEMP_COLLECTION_SUFFIX = "__restore_tmp"
 _INSERT_BATCH_SIZE = 1000
-_JSON_OPTIONS = json_util.CANONICAL_JSON_OPTIONS.with_options(tz_aware=True, tzinfo=timezone.utc)
+_JSON_OPTIONS = json_util.CANONICAL_JSON_OPTIONS.with_options(tz_aware=True, tzinfo=UTC)
 # Index options that are safe and meaningful to recreate.
 _INDEX_OPTIONS = ("unique", "sparse", "expireAfterSeconds", "partialFilterExpression")
 
@@ -65,7 +65,7 @@ class BackupError(RuntimeError):
 
 
 def _now() -> datetime:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.replace(microsecond=(now.microsecond // 1000) * 1000)
 
 
@@ -259,7 +259,9 @@ class BackupService:
                     )
                 for index in item.get("indexes", []):
                     options = {option: index[option] for option in _INDEX_OPTIONS if option in index}
-                    temp.create_index([(field, direction) for field, direction in index["key"]], name=index["name"], **options)
+                    temp.create_index(
+                        [(field, direction) for field, direction in index["key"]], name=index["name"], **options
+                    )
                 if count == 0 and not item.get("indexes"):
                     # Nothing was written, so the temporary collection does not exist to rename.
                     self._db[name].drop()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.models.features import FEATURE_KEYS, SOURCE_MANUAL
 
@@ -53,8 +53,8 @@ def isoformat_utc(value: datetime | None) -> str | None:
     if value is None:
         return None
     if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def serialize_prediction_summary(document: dict, crop_names: dict[str, str]) -> dict:
@@ -85,14 +85,16 @@ def serialize_prediction(document: dict, crop_names: dict[str, str]) -> dict:
                 }
                 for alt in document.get("alternatives", [])
             ],
-            "input_sources": {
-                key: document.get("input_sources", {}).get(key, SOURCE_MANUAL) for key in FEATURE_KEYS
-            },
+            "input_sources": {key: document.get("input_sources", {}).get(key, SOURCE_MANUAL) for key in FEATURE_KEYS},
             "weather": (
                 {
                     "location": weather.get("location"),
                     "provider": weather.get("provider"),
                     "observed_at": isoformat_utc(weather.get("observed_at")),
+                    # "climate_api" for multi-year averages; older records and
+                    # current-weather lookups carry no source and are snapshots.
+                    "source": weather.get("source") or "weather_api",
+                    "period": weather.get("period"),
                 }
                 if weather
                 else None
@@ -102,3 +104,16 @@ def serialize_prediction(document: dict, crop_names: dict[str, str]) -> dict:
         }
     )
     return summary
+
+
+def serialize_explanation(explanation: dict) -> dict:
+    """Public form of a cached language-model explanation."""
+    return {
+        "summary": explanation.get("summary", ""),
+        "why": list(explanation.get("why", [])),
+        "risks": list(explanation.get("risks", [])),
+        "next_steps": list(explanation.get("next_steps", [])),
+        "model": explanation.get("model"),
+        "provider": explanation.get("provider"),
+        "generated_at": isoformat_utc(explanation.get("generated_at")),
+    }

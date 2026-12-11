@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from pymongo.database import Database as MongoDatabase
@@ -43,17 +43,14 @@ def open_database(config: dict) -> MongoDatabase:
         database.client.admin.command("ping")
     except (PyMongoError, DatabaseUnavailableError) as exc:
         raise ScriptError(
-            "Could not connect to MongoDB. Check MONGODB_URI and that the server is running "
-            f"({type(exc).__name__})."
+            f"Could not connect to MongoDB. Check MONGODB_URI and that the server is running ({type(exc).__name__})."
         ) from exc
     return database.db
 
 
 def record_admin_event(db: MongoDatabase, event: str, *, outcome: str = "success", details: dict | None = None) -> None:
     """Write an administrative action to the audit log (best effort) and the application log."""
-    logger.info(
-        "admin: %s (%s)", event, outcome, extra={"event": "audit", "audit_event": event, "outcome": outcome}
-    )
+    logger.info("admin: %s (%s)", event, outcome, extra={"event": "audit", "audit_event": event, "outcome": outcome})
     try:
         db[AUDIT_LOGS].insert_one(
             {
@@ -62,7 +59,7 @@ def record_admin_event(db: MongoDatabase, event: str, *, outcome: str = "success
                 "user_id": None,
                 "request_id": None,
                 "details": details or {},
-                "created_at": datetime.now(timezone.utc),
+                "created_at": datetime.now(UTC),
             }
         )
     except PyMongoError:

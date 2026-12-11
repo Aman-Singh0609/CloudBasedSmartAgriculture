@@ -9,7 +9,7 @@ from pymongo.errors import PyMongoError
 
 from app.errors import DatabaseUnavailableError, InvalidCredentialsError, NotFoundError, ValidationError
 from app.extensions import limiter
-from app.utils.payload import request_payload
+from app.utils.payload import parse_json_body, request_payload
 from app.utils.responses import success_response
 from app.utils.security import keyed_hash, load_current_user, log_user_in, log_user_out
 from app.utils.validators import normalize_email, validate_login, validate_new_password, validate_signup
@@ -21,7 +21,7 @@ _RESET_REQUEST_MESSAGE = (
     "If an account exists for that email address, we have sent a link to reset the password. "
     "The link is valid for a limited time."
 )
-_INVALID_TOKEN_MESSAGE = "This password reset link is invalid or has expired. Please request a new one."
+_INVALID_TOKEN_MESSAGE = "This password reset link is invalid or has expired. Please request a new one."  # noqa: S105 - user-facing text
 
 
 class InvalidResetTokenError(ValidationError):
@@ -35,7 +35,7 @@ def _services():
 
 def _submitted_email_key() -> str:
     """Rate-limit key for the email address being attempted (never the raw value)."""
-    payload = request.get_json(silent=True) if request.is_json else None
+    payload = parse_json_body() if request.is_json else None
     raw = payload.get("email") if isinstance(payload, dict) else None
     return f"email:{keyed_hash(normalize_email(raw) or 'invalid')}"
 

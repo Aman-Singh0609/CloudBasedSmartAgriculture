@@ -21,11 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pymongo.database import Database as MongoDatabase  # noqa: E402
+from pymongo.database import Database as MongoDatabase
 
-from app.db import API_LOGS, BACKUP_COLLECTIONS  # noqa: E402
-from app.services.backup_service import BackupError, BackupService  # noqa: E402
-from scripts._common import ScriptError, load_settings, open_database, record_admin_event  # noqa: E402
+from app.db import API_LOGS, BACKUP_COLLECTIONS
+from app.services.backup_service import BackupError, BackupService
+from scripts._common import ScriptError, load_settings, open_database, record_admin_event
 
 
 def build_parser() -> argparse.ArgumentParser:

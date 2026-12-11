@@ -1,0 +1,22 @@
+# Development database only (the app itself runs with `python run.py` and
+# `npm run dev`). For the full containerised stack see docker-compose.yml.
+#
+#   docker compose -f docker-compose.dev.yml up -d     start MongoDB on 127.0.0.1:27017
+#   docker compose -f docker-compose.dev.yml down      stop it (data is kept)
+#   docker compose -f docker-compose.dev.yml down -v   stop it and delete the data
+#
+# The port is published on the loopback interface only, so the database is
+# not reachable from other machines.
+name: agricloud-dev
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - agricloud-mongo-data:/data/db
+
+volumes:
+  agricloud-mongo-data:

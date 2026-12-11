@@ -33,7 +33,7 @@ import socket
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pymongo import ASCENDING
@@ -73,7 +73,7 @@ class Migration:
 
 
 def _now() -> datetime:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.replace(microsecond=(now.microsecond // 1000) * 1000)
 
 
@@ -125,9 +125,7 @@ class MigrationRunner:
         self._history.create_index([("version", ASCENDING)], name="uniq_version", unique=True)
 
     def applied_versions(self) -> set[int]:
-        cursor = self._history.find(
-            {"version": {"$gt": _LOCK_VERSION}, "status": STATUS_APPLIED}, {"version": 1}
-        )
+        cursor = self._history.find({"version": {"$gt": _LOCK_VERSION}, "status": STATUS_APPLIED}, {"version": 1})
         return {doc["version"] for doc in cursor}
 
     def pending(self) -> list[Migration]:
@@ -135,9 +133,7 @@ class MigrationRunner:
         return [migration for migration in self._migrations if migration.version not in applied]
 
     def status(self) -> list[dict]:
-        records = {
-            doc["version"]: doc for doc in self._history.find({"version": {"$gt": _LOCK_VERSION}})
-        }
+        records = {doc["version"]: doc for doc in self._history.find({"version": {"$gt": _LOCK_VERSION}})}
         rows = []
         for migration in self._migrations:
             record = records.get(migration.version, {})

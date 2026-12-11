@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError, api } from "../api/client.js";
+import { ApiError, api, isAborted } from "../api/client.js";
 import {
   Alert,
   ConfirmDialog,
@@ -15,14 +15,17 @@ import {
   PageLoading,
   ReadingRow,
   ShareBar,
+  Spinner,
   useDocumentTitle,
 } from "../components/ui.jsx";
+import { useConfig } from "../context/ConfigContext.jsx";
 import { formatDateTime, percent } from "../lib/format.js";
 import { formatNumber } from "../lib/validation.js";
 import NotFound from "./NotFound.jsx";
 
 const BAND_ICONS = { high: "check-circle", moderate: "info", low: "alert", unknown: "info" };
 const STATUS_ICONS = { within: "check", below: "arrow-down", above: "arrow-up" };
+const SOURCE_LABELS = { weather_api: "From weather service", climate_api: "Climate average" };
 
 function MethodTag({ kind, children }) {
   return <span className={`method-tag method-tag--${kind}`}>{children}</span>;
@@ -46,6 +49,84 @@ function CalloutList({ kind, icon, items }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A language model's plain-language reading of this result (optional; server decides). */
+export function AiExplanation({ predictionId, cropName, initial }) {
+  const { config } = useConfig();
+  const [explanation, setExplanation] = useState(initial || null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const ai = config?.ai_explanation;
+  if (!ai || !ai.enabled) return null;
+
+  const run = async (refresh) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await api.explainPrediction(predictionId, { refresh });
+      setExplanation(data.explanation);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "The explanation could not be produced.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sections = explanation
+    ? [
+        ["why", "What the readings show", "check", explanation.why],
+        ["risks", "Watch out for", "alert", explanation.risks],
+        ["next", "Next steps", "sprout", explanation.next_steps],
+      ].filter(([, , , items]) => items && items.length > 0)
+    : [];
+
+  return (
+    <section className="card ai-card result-section" aria-labelledby="ai-title" aria-busy={busy}>
+      <div className="card__head">
+        <h2 id="ai-title">
+          <Icon name="spark" /> In plain words
+        </h2>
+        <MethodTag kind="ai">AI-written, not the model</MethodTag>
+      </div>
+      {explanation ? (
+        <>
+          <p className="ai-card__summary">{explanation.summary}</p>
+          <div className="ai-card__grid">
+            {sections.map(([key, title, icon, items]) => (
+              <div key={key} className={`ai-card__block ai-card__block--${key}`}>
+                <h3 className="result-subhead">{title}</h3>
+                <CalloutList kind={key === "risks" ? "warn" : "tip"} icon={icon} items={items} />
+              </div>
+            ))}
+          </div>
+          <p className="small muted ai-card__foot">
+            Written by <strong>{explanation.model}</strong> from the facts on this page. Language models can make
+            mistakes; the recommendation itself comes from the trained crop model.
+          </p>
+        </>
+      ) : (
+        <p className="muted">
+          Get a short, plain-language explanation of why {cropName.toLowerCase()} was suggested, what to watch out for
+          and what to do next.
+        </p>
+      )}
+      {error ? (
+        <Alert kind="error" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      ) : null}
+      <div className="form-actions no-print">
+        <button className="btn btn--secondary" type="button" disabled={busy} onClick={() => run(Boolean(explanation))}>
+          {busy ? <Spinner /> : <Icon name={explanation ? "refresh" : "spark"} />}{" "}
+          {busy ? "Writing… this can take up to a minute" : explanation ? "Write it again" : "Explain this result"}
+        </button>
+      </div>
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {busy ? "Writing the explanation" : explanation ? "Explanation ready" : ""}
+      </p>
+    </section>
   );
 }
 
@@ -118,6 +199,8 @@ function ResultView({ data, onDelete }) {
         </section>
       ) : null}
 
+      <AiExplanation key={data.id} predictionId={data.id} cropName={crop.name} initial={data.ai_explanation} />
+
       <div className="result-grid result-grid--2">
         <section className="card" aria-labelledby="why-title">
           <div className="card__head">
@@ -147,8 +230,8 @@ function ResultView({ data, onDelete }) {
                 ))}
               </ul>
               <p className="small muted">
-                The reading comparison is a simple rule applied after the model has run. It helps explain the result
-                but is not part of the model.
+                The reading comparison is a simple rule applied after the model has run. It helps explain the result but
+                is not part of the model.
               </p>
             </>
           ) : null}
@@ -232,13 +315,17 @@ function ResultView({ data, onDelete }) {
                   <ReadingRow
                     key={reading.key}
                     reading={reading}
-                    sourceLabel={
-                      data.input_sources[reading.key] === "weather_api" ? "From weather service" : "Entered by you"
-                    }
+                    sourceLabel={SOURCE_LABELS[data.input_sources[reading.key]] || "Entered by you"}
                   />
                 ))}
               </ul>
-              {weather ? (
+              {weather && weather.source === "climate_api" ? (
+                <p className="small">
+                  <Icon name="cloud" /> Climate values are averages for <strong>{weather.location}</strong>
+                  {weather.period ? ` (${weather.period})` : ""}, from Open-Meteo weather records. Rainfall is the
+                  average for one month.
+                </p>
+              ) : weather ? (
                 <p className="small">
                   <Icon name="cloud" /> Weather values are current conditions for <strong>{weather.location}</strong>,
                   observed <LocalTime iso={weather.observed_at} /> ({weather.provider}). They are a snapshot, not a
@@ -335,6 +422,11 @@ function ResultView({ data, onDelete }) {
 
 export default function Result() {
   const { id } = useParams();
+  // Keyed by id: opening another analysis starts from a clean loading state.
+  return <ResultPage key={id} id={id} />;
+}
+
+function ResultPage({ id }) {
   const navigate = useNavigate();
   const [state, setState] = useState({ status: "loading", data: null, error: null });
   const [confirming, setConfirming] = useState(false);
@@ -343,18 +435,31 @@ export default function Result() {
 
   useDocumentTitle(state.data ? `${state.data.crop.name} recommendation` : "Analysis");
 
-  const load = useCallback(async () => {
+  const fetchResult = useCallback(
+    async (signal) => {
+      try {
+        return { status: "ready", data: await api.getPrediction(id, { signal }), error: null };
+      } catch (error) {
+        if (isAborted(error)) return null; // the page was left
+        const missing = error instanceof ApiError && error.status === 404;
+        return { status: missing ? "missing" : "error", data: null, error };
+      }
+    },
+    [id],
+  );
+
+  const apply = (next) => next && setState(next);
+
+  const load = () => {
     setState({ status: "loading", data: null, error: null });
-    try {
-      setState({ status: "ready", data: await api.getPrediction(id), error: null });
-    } catch (error) {
-      setState({ status: error instanceof ApiError && error.status === 404 ? "missing" : "error", data: null, error });
-    }
-  }, [id]);
+    return fetchResult().then(apply);
+  };
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const controller = new AbortController();
+    fetchResult(controller.signal).then((next) => next && setState(next));
+    return () => controller.abort();
+  }, [fetchResult]);
 
   if (state.status === "loading") return <PageLoading label="Loading your analysis…" />;
   if (state.status === "missing") {
@@ -365,7 +470,7 @@ export default function Result() {
       <PageError
         title="This analysis could not be loaded"
         message={state.error?.message || "Please try again."}
-        onRetry={load}
+        onRetry={() => load()}
       >
         <Link className="btn btn--secondary" to="/history">
           Your analyses

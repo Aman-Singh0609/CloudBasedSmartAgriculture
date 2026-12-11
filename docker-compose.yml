@@ -1,20 +1,171 @@
-# Local development database.
+# AgricultureCloud: the full production stack.
 #
-#   docker compose up -d        start MongoDB on 127.0.0.1:27017
-#   docker compose down         stop it (data is kept in the named volume)
-#   docker compose down -v      stop it and delete the data
+#   cp .env.example .env        then fill in the secrets (see the file)
+#   docker compose up -d --build
+#   open http://localhost:8080
 #
-# The port is published on the loopback interface only, so the database is not
-# reachable from other machines. This file is for development; a production
-# database needs authentication and TLS.
+# Services
+#   web      nginx: serves the React build, proxies /api to the backend (only public port)
+#   backend  Flask API under gunicorn, as an unprivileged user
+#   migrate  one-off job that brings the database schema up to date, then exits
+#   mongo    MongoDB 7 with authentication; the app has a readWrite-only user
+#   redis    shared rate-limit counters for all API workers
+#
+# Only `web` publishes a port. mongo and redis live on an internal network
+# with no route to the outside world. Put a TLS-terminating proxy or load
+# balancer in front of `web` for a public deployment (see README).
+name: agricloud
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+x-backend-env: &backend-env
+  FLASK_ENV: production
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+  MONGODB_URI: mongodb://${MONGO_APP_USER:-agricloud}:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}@mongo:27017/agriculture_db?authSource=agriculture_db
+  RATELIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379/0
+  AUTO_MIGRATE: "false"
+  TRUSTED_PROXY_COUNT: "1"
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  MAIL_BACKEND: ${MAIL_BACKEND:-disabled}
+  MAIL_FROM: ${MAIL_FROM:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  WEATHER_API_KEY: ${WEATHER_API_KEY:-}
+  CLIMATE_LOOKUP_ENABLED: ${CLIMATE_LOOKUP_ENABLED:-true}
+  AI_PROVIDER: ${AI_PROVIDER:-}
+  AI_BASE_URL: ${AI_BASE_URL:-}
+  AI_MODELS: ${AI_MODELS:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-45}
+  WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+
 services:
-  mongo:
-    image: mongo:7
-    restart: unless-stopped
+  web:
+    <<: *hardening
+    build:
+      context: ./frontend
+    image: agricloud-web:${APP_VERSION:-latest}
     ports:
-      - "127.0.0.1:27017:27017"
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    networks: [edge]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128M }
+
+  backend:
+    <<: *hardening
+    build:
+      context: ./backend
+    image: agricloud-api:${APP_VERSION:-latest}
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
     volumes:
-      - agricloud-mongo-data:/data/db
+      - backups:/app/backups
+    cap_drop: [ALL]
+    # Lets the API reach an Ollama server on the Docker host
+    # (AI_PROVIDER=ollama, AI_BASE_URL=http://host.docker.internal:11434/v1).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [edge, data]
+    deploy:
+      resources:
+        limits: { cpus: "1.5", memory: 768M }
+
+  migrate:
+    # Same image as the backend (built once by the backend service).
+    image: agricloud-api:${APP_VERSION:-latest}
+    pull_policy: never
+    command: ["python", "scripts/migrate.py", "up"]
+    environment: *backend-env
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [data]
+
+  mongo:
+    <<: *hardening
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_DB: agriculture_db
+      MONGO_APP_USER: ${MONGO_APP_USER:-agricloud}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}
+    volumes:
+      - mongo-data:/data/db
+      - ./deploy/mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [data]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+
+  redis:
+    <<: *hardening
+    image: redis:7-alpine
+    # Counters only: no persistence needed. The password comes from .env.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 64mb --maxmemory-policy volatile-ttl"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop: [ALL]
+    networks: [data]
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 96M }
+
+networks:
+  edge: {}
+  data:
+    internal: true
 
 volumes:
-  agricloud-mongo-data:
+  mongo-data:
+  backups:

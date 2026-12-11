@@ -134,7 +134,9 @@ def evaluate(X, y, spread, low, high) -> dict:
             noisy = jitter(X[test], spread, low, high, 0.2, rng)
             calibration.append(expected_calibration_error(model.predict_proba(noisy), y[test], classes))
         report[name] = {
-            "accuracy_by_input_noise": {f"{int(level * 100)}%": round(float(np.mean(v)), 4) for level, v in accuracy.items()},
+            "accuracy_by_input_noise": {
+                f"{int(level * 100)}%": round(float(np.mean(v)), 4) for level, v in accuracy.items()
+            },
             "calibration_error_at_20pct_noise": round(float(np.mean(calibration)), 4),
         }
     return report
@@ -161,7 +163,9 @@ def main() -> None:
     print("Evaluating (5-fold cross-validation)...")
     report = evaluate(X, y, spread, low, high)
     for name, result in report.items():
-        print(f"  {name}: {result['accuracy_by_input_noise']}  calibration error {result['calibration_error_at_20pct_noise']}")
+        print(
+            f"  {name}: {result['accuracy_by_input_noise']}  calibration error {result['calibration_error_at_20pct_noise']}"
+        )
 
     # Out-of-distribution reference, in standardised units.
     scaler = StandardScaler().fit(X)
@@ -170,15 +174,19 @@ def main() -> None:
     threshold = float(np.percentile(own, OOD_PERCENTILE))
     rng = np.random.default_rng(SEED + 1)
     random_inputs = rng.uniform(low, high, (2000, 7))
-    flagged = float((knn_mean_distance(reference, scaler.transform(random_inputs), OOD_NEIGHBOURS, False) > threshold).mean())
+    flagged = float(
+        (knn_mean_distance(reference, scaler.transform(random_inputs), OOD_NEIGHBOURS, False) > threshold).mean()
+    )
     report["unusual_input_detector"] = {
         "neighbours": OOD_NEIGHBOURS,
         "threshold_percentile_of_training_data": OOD_PERCENTILE,
         "share_of_real_rows_flagged": round(1 - OOD_PERCENTILE / 100, 4),
         "share_of_uniform_random_inputs_flagged": round(flagged, 4),
     }
-    print(f"  unusual-input detector flags {flagged:.0%} of uniformly random inputs "
-          f"(and about {100 - OOD_PERCENTILE:.0f}% of real rows)")
+    print(
+        f"  unusual-input detector flags {flagged:.0%} of uniformly random inputs "
+        f"(and about {100 - OOD_PERCENTILE:.0f}% of real rows)"
+    )
 
     if args.check:
         return

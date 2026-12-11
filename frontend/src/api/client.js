@@ -21,8 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-const NETWORK_MESSAGE =
-  "We could not reach the server. Check your internet connection and try again.";
+const NETWORK_MESSAGE = "We could not reach the server. Check your internet connection and try again.";
 const TIMEOUT_MESSAGE = "The server took too long to respond. Please try again.";
 const UNEXPECTED_MESSAGE = "The server sent a response we did not understand. Please try again.";
 
@@ -35,6 +34,10 @@ export function setUnauthorizedHandler(handler) {
 }
 
 /** Forget the cached CSRF token (the server issues a new session on login/logout). */
+export function isAborted(error) {
+  return error instanceof ApiError && error.code === "ABORTED";
+}
+
 export function resetCsrfToken() {
   csrfToken = null;
 }
@@ -48,9 +51,19 @@ async function parseEnvelope(response) {
   }
 }
 
-async function send(method, path, { body, headers = {} } = {}) {
+async function send(method, path, { body, headers = {}, signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  // A caller's signal (for example a page that unmounts) cancels the request too.
+  const cancel = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", cancel, { once: true });
+  }
   try {
     return await fetch(path, {
       method,
@@ -60,7 +73,9 @@ async function send(method, path, { body, headers = {} } = {}) {
       signal: controller.signal,
     });
   } catch (error) {
-    const timedOut = error && error.name === "AbortError";
+    if (error && error.name === "AbortError" && !timedOut) {
+      throw new ApiError({ status: 0, code: "ABORTED", message: "The request was cancelled." });
+    }
     throw new ApiError({
       status: 0,
       code: timedOut ? "TIMEOUT" : "NETWORK_ERROR",
@@ -68,6 +83,7 @@ async function send(method, path, { body, headers = {} } = {}) {
     });
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", cancel);
   }
 }
 
@@ -97,7 +113,7 @@ function toApiError(response, envelope) {
  * Perform a request and return the envelope's `data`.
  * Throws ApiError for HTTP errors, network failures and malformed responses.
  */
-export async function request(method, path, { body } = {}) {
+export async function request(method, path, { body, signal, timeoutMs } = {}) {
   const mutating = method !== "GET";
 
   const attempt = async () => {
@@ -108,7 +124,7 @@ export async function request(method, path, { body } = {}) {
       headers["Content-Type"] = "application/json";
       payload = JSON.stringify(body ?? {});
     }
-    const response = await send(method, path, { body: payload, headers });
+    const response = await send(method, path, { body: payload, headers, signal, timeoutMs });
     return { response, envelope: await parseEnvelope(response) };
   };
 
@@ -143,10 +159,18 @@ export const api = {
     request("POST", `/api/auth/reset-password/${encodeURIComponent(token)}`, { body: values }),
 
   weather: (city) => request("GET", `/api/weather?city=${encodeURIComponent(city)}`),
+  climate: (city, startMonth) =>
+    request("GET", `/api/climate?city=${encodeURIComponent(city)}${startMonth ? `&start_month=${startMonth}` : ""}`),
 
   createPrediction: (readings) => request("POST", "/api/predictions", { body: readings }),
-  listPredictions: (page = 1) => request("GET", `/api/predictions?page=${encodeURIComponent(page)}`),
-  getPrediction: (id) => request("GET", `/api/predictions/${encodeURIComponent(id)}`),
+  listPredictions: (page = 1, options) => request("GET", `/api/predictions?page=${encodeURIComponent(page)}`, options),
+  getPrediction: (id, options) => request("GET", `/api/predictions/${encodeURIComponent(id)}`, options),
+  // A language model can take a while to write; allow longer than other calls.
+  explainPrediction: (id, { refresh = false } = {}) =>
+    request("POST", `/api/predictions/${encodeURIComponent(id)}/explanation`, {
+      body: refresh ? { refresh: true } : {},
+      timeoutMs: 90000,
+    }),
   deletePrediction: (id) => request("DELETE", `/api/predictions/${encodeURIComponent(id)}`),
-  trends: () => request("GET", "/api/predictions/trends"),
+  trends: (options) => request("GET", "/api/predictions/trends", options),
 };

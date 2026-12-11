@@ -124,7 +124,9 @@ What the front end needs to render its forms. **Auth:** none.
     ],
     "field_groups": [ { "key": "nutrients", "title": "Soil nutrients", "hint": "…" } ],
     "weather_enabled": true,
+    "climate_enabled": true,
     "model_available": true,
+    "ai_explanation": { "enabled": true, "provider": "openrouter", "model": "google/gemma-4-31b-it:free" },
     "password_reset_enabled": false,
     "supported_crops": [ { "label": "apple", "name": "Apple" } ]
   },
@@ -133,7 +135,11 @@ What the front end needs to render its forms. **Auth:** none.
 ```
 
 `features` lists all seven inputs. `hard_min`/`hard_max` are the limits the backend enforces;
-`model_min`/`model_max` are the range the model was trained on.
+`model_min`/`model_max` are the range the model was trained on. `ai_explanation.enabled` is
+false (and `provider`/`model` null) when no language model is configured.
+
+The response is the same for every visitor, so it carries an `ETag` with
+`Cache-Control: no-cache`: send `If-None-Match` and get `304 Not Modified` while it is unchanged.
 
 ### GET /api/csrf-token
 
@@ -226,6 +232,44 @@ Checks a reset link without using it. **Rate limit:** 30 per hour per IP.
 usable), `422 INVALID_RESET_TOKEN`, `404`.
 
 ---
+
+## Climate
+
+### GET /api/climate?city=&lt;name&gt;&start_month=&lt;1-12&gt;
+
+Login required. Limits: 20 per minute and 200 per day per account.
+
+Returns multi-year averages for a place, from Open-Meteo (no API key). `start_month` is optional: when given,
+temperature and humidity are averaged over the four months starting there; otherwise over the whole year.
+Rainfall is always the **average month** (yearly total / 12), the scale the model was trained on.
+
+```json
+{
+  "success": true,
+  "data": {
+    "location": "Pune, Maharashtra, India",
+    "temperature": 24.4,
+    "humidity": 83.3,
+    "rainfall": 95.5,
+    "annual_rainfall": 1145,
+    "period": "June to September",
+    "years": "2023–2025",
+    "start_month": 6,
+    "provider": "open-meteo",
+    "source": "climate_api",
+    "rainfall_note": "Rainfall is the average for one month: the yearly total divided by twelve. ...",
+    "attribution": "Weather data by Open-Meteo.com (CC BY 4.0)"
+  },
+  "message": "Climate averages fetched successfully"
+}
+```
+
+Errors: `422 INVALID_INPUT` (bad `city` or `start_month`), `404 CLIMATE_LOCATION_NOT_FOUND`,
+`503 CLIMATE_NOT_CONFIGURED` (switched off), `503 CLIMATE_UNAVAILABLE`, `504 CLIMATE_TIMEOUT`,
+`502 CLIMATE_PROVIDER_ERROR`. The advisor keeps working with typed values in every case.
+
+When a later `POST /api/predictions` submits values equal to the ones returned here, the server marks those
+readings `climate_api` in `input_sources` and records `weather.source = "climate_api"` and `weather.period`.
 
 ## Weather
 
@@ -358,7 +402,7 @@ and the result cannot be supplied by the client.
       "amount_advice": "Amounts depend on your field. …"
     },
     "input_check": { "unusual_combination": false },
-    "agronomic_check": { "source": "FAO EcoCrop", "violations": [] },
+    "agronomic_check": { "source": "FAO EcoCrop", "violations": [], "rainfall": null },
     "warnings": [],
     "limitations": ["The recommendation uses only the seven readings you entered and patterns in the model's training data.", "…"]
   }
@@ -375,6 +419,8 @@ Field notes:
 - `reliability`: `reduced` when `out_of_range_fields` is not empty.
 - `input_check.unusual_combination`: `true` when the readings together resemble nothing in the training data; a matching warning is added.
 - `agronomic_check.violations`: readings (temperature, pH) outside the recommended crop's FAO EcoCrop absolute limits, each with `field`, `value`, `limit_low`, `limit_high`, `direction`; the band is then shown as low.
+- `agronomic_check.rainfall`: `null`, or `{monthly, annual, limit_low, limit_high, direction}` when rainfall x 12 is outside the crop's FAO annual limits. This is advice (irrigation or drainage), not a reliability warning.
+- `input_sources` values: `manual`, `climate_api` (multi-year averages) or `weather_api` (current conditions).
 - `warnings`: plain-language cautions (unusual combination, outside crop limits, out-of-range inputs, low confidence, multi-year crops, few readings in range).
 
 Errors: `422 INVALID_INPUT` (with `details` per field), `400`, `415`, `413`, `401`, `429`,
@@ -440,6 +486,48 @@ One saved analysis, in the same shape as the `POST` response. The machine-learni
 returned exactly as stored; the rule-based analysis is recomputed from the stored inputs.
 
 Errors: `404 NOT_FOUND` for an unknown ID, a malformed ID, or a record owned by another user; `401`.
+
+### POST /api/predictions/&lt;id&gt;/explanation
+
+A plain-language explanation of one saved analysis, written by a language model (OpenRouter or
+Ollama, see the README). **Auth:** required, CSRF header required. **Rate limit:** 6 per minute
+and 40 per day per user.
+
+Body (optional): `{"refresh": true}` to replace a cached explanation. An empty body or `{}`
+returns the cached one when it exists.
+
+The language model never chooses the crop. It receives a fact sheet built on the server from
+the stored result (no names, emails or place names) and must reply with JSON that names the
+recommended crop; anything else is rejected. If the result is unreliable and the reply does not
+say so, the server prefixes the warning.
+
+`201` when generated, `200` when served from the cache:
+
+```json
+{
+  "success": true,
+  "data": {
+    "cached": false,
+    "explanation": {
+      "summary": "Rice suits these readings well: warm, humid and wet conditions match the crop.",
+      "why": ["Humidity of 82% is typical for rice."],
+      "risks": ["Waterlogging if drainage is poor."],
+      "next_steps": ["Level the field and build bunds before the rains."],
+      "model": "google/gemma-4-31b-it:free",
+      "provider": "openrouter",
+      "generated_at": "2026-12-11T09:49:02Z"
+    }
+  },
+  "message": "Explanation generated"
+}
+```
+
+`GET /api/predictions/<id>` includes the cached explanation as `ai_explanation` (or `null`).
+
+Errors: `503 AI_NOT_CONFIGURED` (switched off), `503 AI_BUSY` (provider rate limit or too many
+calls in progress), `504 AI_TIMEOUT`, `502 AI_PROVIDER_ERROR` (provider failure or an unusable
+reply), `404 NOT_FOUND` (unknown or someone else's analysis), `415` for a non-JSON body, `401`,
+`429`.
 
 ### DELETE /api/predictions/&lt;id&gt;
 

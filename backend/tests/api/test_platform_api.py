@@ -65,7 +65,19 @@ def test_weather_api_key_is_never_sent_to_the_browser(auth_client, fake_weather)
     assert fake_weather.calls[0]["params"]["appid"] == API_KEY
 
 
-@pytest.mark.parametrize("query", ["", "?city=", "?city=%20", "?city=A", "?city=123", "?city=Pune%26appid%3Dx", "?city=" + "x" * 90, "?city=%3Cscript%3E"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "",
+        "?city=",
+        "?city=%20",
+        "?city=A",
+        "?city=123",
+        "?city=Pune%26appid%3Dx",
+        "?city=" + "x" * 90,
+        "?city=%3Cscript%3E",
+    ],
+)
 def test_weather_rejects_invalid_city_without_calling_the_provider(auth_client, fake_weather, query):
     error = assert_error(auth_client.get(f"/api/weather{query}"), 422, "INVALID_INPUT")
     assert "city" in error["details"]
@@ -93,7 +105,9 @@ def test_weather_failures_map_to_clear_errors(auth_client, fake_weather, result,
     assert API_KEY not in text
     assert "Traceback" not in text and "requests." not in text
     if status >= 500:
-        assert "manually" in error["message"] or "yourself" in error["message"] or "try again" in error["message"].lower()
+        assert (
+            "manually" in error["message"] or "yourself" in error["message"] or "try again" in error["message"].lower()
+        )
 
 
 def test_weather_not_configured(app_factory):
@@ -115,7 +129,9 @@ def test_prediction_still_works_when_weather_is_down(auth_client, fake_weather):
 def test_server_decides_which_readings_came_from_the_weather_service(auth_client, fake_weather):
     """Workflow B: provenance is verified server-side, not claimed by the client."""
     weather = assert_success(auth_client.get("/api/weather?city=Pune"))
-    data = assert_success(predict_json(auth_client, temperature=weather["temperature"], humidity=weather["humidity"]), 201)
+    data = assert_success(
+        predict_json(auth_client, temperature=weather["temperature"], humidity=weather["humidity"]), 201
+    )
     assert data["input_sources"]["temperature"] == "weather_api"
     assert data["input_sources"]["humidity"] == "weather_api"
     assert data["input_sources"]["rainfall"] == "manual"
@@ -127,7 +143,9 @@ def test_server_decides_which_readings_came_from_the_weather_service(auth_client
 
 def test_edited_weather_values_count_as_manual(auth_client, fake_weather):
     weather = assert_success(auth_client.get("/api/weather?city=Pune"))
-    data = assert_success(predict_json(auth_client, temperature=weather["temperature"] + 2, humidity=weather["humidity"]), 201)
+    data = assert_success(
+        predict_json(auth_client, temperature=weather["temperature"] + 2, humidity=weather["humidity"]), 201
+    )
     assert data["input_sources"]["temperature"] == "manual"
     assert data["input_sources"]["humidity"] == "weather_api"
 
@@ -181,7 +199,9 @@ def test_weather_outage_does_not_make_the_application_unhealthy(app_factory):
 
 
 def test_health_exposes_no_infrastructure_details(app_factory):
-    app = app_factory(SECRET_KEY="super-secret-key-value-1234567890-abcdef", MONGODB_URI="mongodb://dbuser:dbpass@db.internal:27017/x")
+    app = app_factory(
+        SECRET_KEY="super-secret-key-value-1234567890-abcdef", MONGODB_URI="mongodb://dbuser:dbpass@db.internal:27017/x"
+    )
     text = app.test_client().get("/health").get_data(as_text=True)
     for secret in ("super-secret-key", "dbpass", "dbuser", "db.internal", "27017", "mongodb://", API_KEY, ".pkl"):
         assert secret not in text
@@ -217,7 +237,11 @@ def test_database_outage_gives_a_friendly_503(offline_app, caplog):
 def test_database_outage_fails_writes_safely(offline_app):
     _app, client = offline_app
     assert_error(predict_json(client), 503, "DATABASE_UNAVAILABLE")
-    assert_error(client.post("/api/auth/login", json={"email": "asha@example.test", "password": TEST_PASSWORD}), 503, "DATABASE_UNAVAILABLE")
+    assert_error(
+        client.post("/api/auth/login", json={"email": "asha@example.test", "password": TEST_PASSWORD}),
+        503,
+        "DATABASE_UNAVAILABLE",
+    )
 
 
 def test_public_endpoints_keep_working_during_a_database_outage(offline_app):
@@ -304,7 +328,9 @@ def test_well_formed_inbound_request_id_is_honoured(client):
     assert response.headers["X-Request-ID"] == "trace-abc_123.xyz"
 
 
-@pytest.mark.parametrize("bad", ["short", "x" * 80, 'inject"{"level":"ERROR"}', "has space in it", "<script>alert(1)</script>"])
+@pytest.mark.parametrize(
+    "bad", ["short", "x" * 80, 'inject"{"level":"ERROR"}', "has space in it", "<script>alert(1)</script>"]
+)
 def test_malformed_inbound_request_id_is_replaced(client, bad):
     response = client.get("/health/live", headers={"X-Request-ID": bad})
     assert re.fullmatch(r"[0-9a-f]{32}", response.headers["X-Request-ID"])
@@ -321,8 +347,45 @@ def test_security_headers_are_set_on_every_response(client, path):
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
     assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    assert headers["Cache-Control"] == "no-store"
+    # Per-user responses are never stored; the public config may be revalidated.
+    assert headers["Cache-Control"] == ("no-cache" if path == "/api/config" else "no-store")
     assert "Access-Control-Allow-Origin" not in headers  # same-origin only: no CORS
+
+
+def test_config_supports_conditional_requests(client):
+    first = client.get("/api/config")
+    etag = first.headers["ETag"]
+    again = client.get("/api/config", headers={"If-None-Match": etag})
+    assert again.status_code == 304
+    assert again.data == b""
+    assert again.headers["Content-Security-Policy"]
+
+
+def test_history_page_and_total_come_from_one_query(auth_client, app):
+    from tests.conftest import predict_json
+
+    for _ in range(3):
+        assert predict_json(auth_client).status_code == 201
+    collection = app.extensions["database"].db["predictions"]
+    calls = []
+    original = type(collection).aggregate
+
+    def spy(self, pipeline, *args, **kwargs):
+        calls.append(pipeline)
+        return original(self, pipeline, *args, **kwargs)
+
+    import unittest.mock
+
+    with (
+        unittest.mock.patch.object(type(collection), "aggregate", spy),
+        unittest.mock.patch.object(
+            type(collection), "count_documents", side_effect=AssertionError("count_documents should not run")
+        ),
+    ):
+        body = auth_client.get("/api/predictions?per_page=2&page=2").get_json()["data"]
+    assert len(calls) == 1
+    assert body["pagination"]["total"] == 3
+    assert len(body["items"]) == 1
 
 
 def test_hsts_only_when_cookies_are_secure(app_factory, client):
@@ -334,7 +397,9 @@ def test_hsts_only_when_cookies_are_secure(app_factory, client):
 def test_cross_origin_requests_get_no_cors_permission(client):
     response = client.get("/api/config", headers={"Origin": "https://evil.example"})
     assert "Access-Control-Allow-Origin" not in response.headers
-    preflight = client.options("/api/predictions", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+    preflight = client.options(
+        "/api/predictions", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"}
+    )
     assert "Access-Control-Allow-Origin" not in preflight.headers
 
 
@@ -361,20 +426,34 @@ def _token(client) -> str:
 
 def test_state_changing_requests_without_a_csrf_token_are_rejected(csrf_client, db=None):
     app, client = csrf_client
-    payload = {"name": "Asha Patel", "email": "asha@example.test", "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}
+    payload = {
+        "name": "Asha Patel",
+        "email": "asha@example.test",
+        "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD,
+    }
     error = assert_error(client.post("/api/auth/signup", json=payload), 400, "CSRF_VALIDATION_FAILED")
     assert "reload" in error["message"]
     assert app.extensions["database"].db["users"].count_documents({}) == 0
-    assert_error(client.post("/api/auth/login", json={"email": "a@example.test", "password": "x"}), 400, "CSRF_VALIDATION_FAILED")
+    assert_error(
+        client.post("/api/auth/login", json={"email": "a@example.test", "password": "x"}), 400, "CSRF_VALIDATION_FAILED"
+    )
     assert_error(client.post("/api/auth/logout"), 400, "CSRF_VALIDATION_FAILED")
 
 
 def test_csrf_protected_flow_with_tokens(csrf_client):
     app, client = csrf_client
-    payload = {"name": "Asha Patel", "email": "asha@example.test", "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}
+    payload = {
+        "name": "Asha Patel",
+        "email": "asha@example.test",
+        "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD,
+    }
     headers = {"X-CSRFToken": _token(client)}
     assert_success(client.post("/api/auth/signup", json=payload, headers=headers), 201)
-    assert_success(client.post("/api/auth/login", json={"email": "asha@example.test", "password": TEST_PASSWORD}, headers=headers))
+    assert_success(
+        client.post("/api/auth/login", json={"email": "asha@example.test", "password": TEST_PASSWORD}, headers=headers)
+    )
 
     # Logging in starts a new session, so the pre-login token no longer works.
     assert_error(client.post("/api/predictions", json=RICE_INPUTS, headers=headers), 400, "CSRF_VALIDATION_FAILED")
@@ -384,7 +463,11 @@ def test_csrf_protected_flow_with_tokens(csrf_client):
     created = assert_success(client.post("/api/predictions", json=RICE_INPUTS, headers=headers), 201)
 
     assert_error(client.delete(f"/api/predictions/{created['id']}"), 400, "CSRF_VALIDATION_FAILED")
-    assert_error(client.delete(f"/api/predictions/{created['id']}", headers={"X-CSRFToken": "forged.token.value"}), 400, "CSRF_VALIDATION_FAILED")
+    assert_error(
+        client.delete(f"/api/predictions/{created['id']}", headers={"X-CSRFToken": "forged.token.value"}),
+        400,
+        "CSRF_VALIDATION_FAILED",
+    )
     assert app.extensions["database"].db["predictions"].count_documents({}) == 1
     assert_success(client.delete(f"/api/predictions/{created['id']}", headers=headers))
 
@@ -395,9 +478,16 @@ def test_a_token_from_another_session_is_rejected(csrf_client):
     app, client = csrf_client
     attacker = app.test_client()
     stolen = _token(attacker)
-    payload = {"name": "Asha Patel", "email": "asha@example.test", "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}
+    payload = {
+        "name": "Asha Patel",
+        "email": "asha@example.test",
+        "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD,
+    }
     _token(client)  # victim has a session of their own
-    assert_error(client.post("/api/auth/signup", json=payload, headers={"X-CSRFToken": stolen}), 400, "CSRF_VALIDATION_FAILED")
+    assert_error(
+        client.post("/api/auth/signup", json=payload, headers={"X-CSRFToken": stolen}), 400, "CSRF_VALIDATION_FAILED"
+    )
 
 
 def test_read_only_requests_need_no_csrf_token(csrf_client):
@@ -491,7 +581,17 @@ def test_each_request_is_recorded_without_sensitive_content(auth_client, db):
     assert created["duration_ms"] >= 0
     assert re.fullmatch(r"[0-9a-f]{32}", created["request_id"])
     assert created["user_id"] and created["created_at"].tzinfo is not None
-    assert set(created) == {"_id", "endpoint", "route", "method", "status", "duration_ms", "request_id", "user_id", "created_at"}
+    assert set(created) == {
+        "_id",
+        "endpoint",
+        "route",
+        "method",
+        "status",
+        "duration_ms",
+        "request_id",
+        "user_id",
+        "created_at",
+    }
 
     text = str(logs)
     for leak in (TEST_PASSWORD, "do-not-store", "secret_query", "202.9", "asha@example.test"):
@@ -554,7 +654,9 @@ def test_audit_log_and_application_log_never_contain_credentials(app, db, caplog
 def spa_app(app_factory, tmp_path):
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
-    (dist / "index.html").write_text("<!doctype html><title>AgricultureCloud</title><div id=root></div>", encoding="utf-8")
+    (dist / "index.html").write_text(
+        "<!doctype html><title>AgricultureCloud</title><div id=root></div>", encoding="utf-8"
+    )
     (dist / "assets" / "app-abc123.js").write_text("console.log('app')", encoding="utf-8")
     (dist / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("outside the build directory", encoding="utf-8")
@@ -586,7 +688,9 @@ def test_front_end_fallback_never_shadows_the_api(spa_app):
     assert client.get("/api/config").mimetype == "application/json"
 
 
-@pytest.mark.parametrize("path", ["/../secret.txt", "/assets/../../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt"])
+@pytest.mark.parametrize(
+    "path", ["/../secret.txt", "/assets/../../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt"]
+)
 def test_front_end_serving_cannot_escape_its_directory(spa_app, path):
     text = spa_app.test_client().get(path).get_data(as_text=True)
     assert "outside the build directory" not in text

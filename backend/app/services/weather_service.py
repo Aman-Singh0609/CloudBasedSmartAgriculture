@@ -13,9 +13,10 @@ messages are never logged or returned; only the exception class name is.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import requests
 
@@ -35,24 +36,18 @@ _HUMIDITY_BOUNDS = (0.0, 100.0)
 
 class WeatherNotConfiguredError(ServiceUnavailableError):
     code = "WEATHER_NOT_CONFIGURED"
-    default_message = (
-        "Weather lookup is not set up on this server. Please enter temperature and humidity manually."
-    )
+    default_message = "Weather lookup is not set up on this server. Please enter temperature and humidity manually."
 
 
 class WeatherUnavailableError(ServiceUnavailableError):
     code = "WEATHER_UNAVAILABLE"
-    default_message = (
-        "The weather service is not available right now. Please enter temperature and humidity manually."
-    )
+    default_message = "The weather service is not available right now. Please enter temperature and humidity manually."
 
 
 class WeatherTimeoutError(ExternalServiceError):
     status_code = 504
     code = "WEATHER_TIMEOUT"
-    default_message = (
-        "The weather service took too long to respond. Please try again or enter the values manually."
-    )
+    default_message = "The weather service took too long to respond. Please try again or enter the values manually."
 
 
 class WeatherProviderError(ExternalServiceError):
@@ -72,7 +67,7 @@ def _number_in(value: object, bounds: tuple[float, float]) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
-    if number != number or not (bounds[0] <= number <= bounds[1]):  # NaN or out of bounds
+    if math.isnan(number) or not (bounds[0] <= number <= bounds[1]):  # NaN or out of bounds
         return None
     return number
 
@@ -199,9 +194,9 @@ class WeatherService:
 
         observed = payload.get("dt")
         if isinstance(observed, (int, float)) and not isinstance(observed, bool) and 0 < observed < 4102444800:
-            observed_at = datetime.fromtimestamp(observed, tz=timezone.utc)
+            observed_at = datetime.fromtimestamp(observed, tz=UTC)
         else:
-            observed_at = datetime.now(timezone.utc)
+            observed_at = datetime.now(UTC)
 
         return WeatherReading(
             location=location[:100],

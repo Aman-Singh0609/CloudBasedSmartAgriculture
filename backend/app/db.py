@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 # Collection names. Every collection has a concrete purpose:
 USERS = "users"  # accounts
 PREDICTIONS = "predictions"  # each crop analysis a user runs
-PASSWORD_RESET_TOKENS = "password_reset_tokens"  # hashed, expiring reset tokens
+PASSWORD_RESET_TOKENS = "password_reset_tokens"  # noqa: S105 - a collection name  # hashed, expiring reset tokens
 AUDIT_LOGS = "audit_logs"  # security / business events
 API_LOGS = "api_logs"  # per-request timing, expires automatically
 MIGRATION_HISTORY = "migration_history"  # which migrations ran, and when
@@ -48,11 +48,13 @@ class Database:
         db_name: str,
         *,
         server_selection_timeout_ms: int = 3000,
+        max_pool_size: int = 50,
         client: MongoClient | None = None,
     ) -> None:
         self._uri = uri
         self.db_name = db_name
         self._timeout_ms = server_selection_timeout_ms
+        self._max_pool_size = max_pool_size
         self._client = client
         self._lock = threading.Lock()
         self._last_failure = 0.0
@@ -75,6 +77,13 @@ class Database:
                 connectTimeoutMS=self._timeout_ms,
                 tz_aware=True,
                 appname="agriculturecloud",
+                maxPoolSize=self._max_pool_size,
+                # Bounded waits: a saturated pool or a slow query fails fast
+                # with a 503 instead of tying up a worker thread.
+                waitQueueTimeoutMS=self._timeout_ms,
+                socketTimeoutMS=max(self._timeout_ms * 5, 10000),
+                retryWrites=True,
+                retryReads=True,
             )
         except PyMongoError as exc:
             # e.g. DNS failure for a mongodb+srv:// URI. The message may contain

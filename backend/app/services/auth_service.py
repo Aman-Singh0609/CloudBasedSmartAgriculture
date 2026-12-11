@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import secrets
+import threading
 from datetime import timedelta
 
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -73,7 +74,11 @@ class AuthService:
             # amount of work, then fail.
             check_password_hash(_DUMMY_HASH, password or "")
             return None
-        if password is None or not check_password_hash(stored_hash, password):
+        # The hash is always verified, even for a missing or over-long password
+        # that cannot match: skipping it would make a known email answer faster
+        # than an unknown one and so reveal which addresses have accounts.
+        matches = check_password_hash(stored_hash, password or "")
+        if password is None or not matches:
             return None
         self._users.record_login(user["_id"])
         return user
@@ -109,12 +114,23 @@ class AuthService:
             f"{link}\n\n"
             "If you did not ask for this, you can ignore this email and your password will stay the same.\n"
         )
+        message = OutgoingEmail(to=user["email"], subject="Reset your AgricultureCloud password", body=body)
+        if getattr(self._mailer, "deliver_in_background", False):
+            threading.Thread(
+                target=self._deliver_reset_email, args=(message, user["_id"]), name="reset-mail", daemon=True
+            ).start()
+            return True
+        return self._deliver_reset_email(message, user["_id"])
+
+    def _deliver_reset_email(self, message: OutgoingEmail, user_id) -> bool:
+        """Send the message; if it cannot be delivered, withdraw the unusable token."""
         try:
-            self._mailer.send(
-                OutgoingEmail(to=user["email"], subject="Reset your AgricultureCloud password", body=body)
-            )
+            self._mailer.send(message)
         except MailDeliveryError:
-            self._reset_tokens.delete_for_user(user["_id"])
+            try:
+                self._reset_tokens.delete_for_user(user_id)
+            except Exception:
+                logger.error("could not withdraw reset token", extra={"event": "reset_token_cleanup_failed"})
             return False
         return True
 

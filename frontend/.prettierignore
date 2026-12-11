@@ -1,0 +1,8 @@
+dist
+coverage
+node_modules
+package-lock.json
+# The stylesheet uses deliberate one-line rules grouped by section.
+src/styles/*.css
+# Generated icon data.
+src/components/iconPaths.js

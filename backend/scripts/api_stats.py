@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pymongo.database import Database as MongoDatabase  # noqa: E402
+from pymongo.database import Database as MongoDatabase
 
-from app.repositories.log_repository import ApiLogRepository  # noqa: E402
-from scripts._common import ScriptError, load_settings, open_database  # noqa: E402
+from app.repositories.log_repository import ApiLogRepository
+from scripts._common import ScriptError, load_settings, open_database
 
 
 def main(argv: list[str] | None = None, db: MongoDatabase | None = None) -> int:
@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None, db: MongoDatabase | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    since = datetime.now(timezone.utc) - timedelta(hours=args.hours)
+    since = datetime.now(UTC) - timedelta(hours=args.hours)
     rows = ApiLogRepository(lambda: db).latency_by_endpoint(since=since)
     if not rows:
         print("No requests recorded in that period.")
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None, db: MongoDatabase | None = None) -> int:
     for row in rows:
         key = row["_id"]
         print(
-            f"{str(key.get('method')):7} {str(key.get('endpoint')):34} {row['count']:>7} "
+            f"{key.get('method')!s:7} {key.get('endpoint')!s:34} {row['count']:>7} "
             f"{(row['avg_ms'] or 0):>9.1f} {(row['max_ms'] or 0):>9.1f} {row['errors']:>5}"
         )
     return 0

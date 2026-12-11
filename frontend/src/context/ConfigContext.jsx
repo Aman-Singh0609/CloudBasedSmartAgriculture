@@ -8,21 +8,31 @@ const ConfigContext = createContext(null);
  * limits, and which optional features (weather lookup, password reset) are
  * switched on. Loaded once; pages that do not need it are never blocked.
  */
+async function fetchConfig() {
+  try {
+    return { status: "ready", config: await api.config(), error: null };
+  } catch (error) {
+    return { status: "error", config: null, error };
+  }
+}
+
 export function ConfigProvider({ children }) {
   const [state, setState] = useState({ status: "loading", config: null, error: null });
 
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     setState((current) => ({ ...current, status: "loading", error: null }));
-    try {
-      setState({ status: "ready", config: await api.config(), error: null });
-    } catch (error) {
-      setState({ status: "error", config: null, error });
-    }
+    return fetchConfig().then(setState);
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let active = true;
+    fetchConfig().then((next) => {
+      if (active) setState(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const value = useMemo(() => ({ ...state, reload: load }), [state, load]);
   return <ConfigContext.Provider value={value}>{children}</ConfigContext.Provider>;

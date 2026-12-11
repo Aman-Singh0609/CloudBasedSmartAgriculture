@@ -23,10 +23,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pymongo.database import Database as MongoDatabase  # noqa: E402
+from pymongo.database import Database as MongoDatabase
 
-from migrations.runner import MigrationError, MigrationRunner  # noqa: E402
-from scripts._common import ScriptError, load_settings, open_database, record_admin_event  # noqa: E402
+from migrations.runner import MigrationError, MigrationRunner
+from scripts._common import ScriptError, load_settings, open_database, record_admin_event
 
 
 def _print(data) -> None:
@@ -72,9 +72,7 @@ def main(argv: list[str] | None = None, db: MongoDatabase | None = None) -> int:
             return 0
 
         if args.command == "up":
-            results = runner.upgrade(
-                target=args.to, dry_run=args.dry_run, allow_irreversible=args.allow_irreversible
-            )
+            results = runner.upgrade(target=args.to, dry_run=args.dry_run, allow_irreversible=args.allow_irreversible)
             if not results:
                 print("Database is up to date; nothing to apply.")
                 return 0

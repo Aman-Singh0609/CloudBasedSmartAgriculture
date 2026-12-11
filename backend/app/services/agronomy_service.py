@@ -2,8 +2,9 @@
 
 The machine-learning model learns patterns from a curated table; this check
 uses published crop limits instead, so the two can disagree, and when they do
-the user is told. Only temperature and pH are checked: EcoCrop's rainfall is an
-annual total and the model's rainfall input is on a different scale.
+the user is told. Temperature and pH outside a crop's absolute limits make a
+recommendation unreliable. Rainfall is compared too (as an annual figure), but
+only as advice, because irrigation can make up for low rainfall.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def check(crop_key: str, inputs: dict) -> list[dict]:
     for field, limit_key, unit, label in _CHECKS:
         value = inputs.get(field)
         low, high = limits[limit_key]
-        if isinstance(value, (int, float)) and not low <= value <= high:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and not low <= value <= high:
             violations.append(
                 {
                     "field": field,
@@ -48,3 +49,28 @@ def check(crop_key: str, inputs: dict) -> list[dict]:
                 }
             )
     return violations
+
+
+def rainfall_advice(crop_key: str, inputs: dict) -> dict | None:
+    """Compare rainfall with the crop's rain-fed limits; None when it is within them.
+
+    The model's rainfall input is an average month, so it is multiplied by 12
+    before being compared with EcoCrop's annual limits. Unlike temperature or
+    pH, too little rain does not rule a crop out - irrigation can make up the
+    difference - so this is advice, not a reliability warning.
+    """
+    limits = _limits().get(crop_key)
+    monthly = inputs.get("rainfall")
+    if limits is None or isinstance(monthly, bool) or not isinstance(monthly, (int, float)):
+        return None
+    low, high = limits["rainfall_annual_absolute"]
+    annual = float(monthly) * 12
+    if low <= annual <= high:
+        return None
+    return {
+        "monthly": float(monthly),
+        "annual": round(annual),
+        "limit_low": low,
+        "limit_high": high,
+        "direction": "below" if annual < low else "above",
+    }

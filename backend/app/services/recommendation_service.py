@@ -9,7 +9,7 @@ modules (fertiliser advice, yield estimates, ...) one place to plug into.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from bson import ObjectId
 
@@ -17,22 +17,24 @@ from app.errors import NotFoundError
 from app.models.features import (
     FEATURE_KEYS,
     FEATURES_BY_KEY,
+    SOURCE_CLIMATE_API,
     SOURCE_MANUAL,
     SOURCE_WEATHER_API,
     FeatureSpec,
     format_number,
 )
-from app.models.schemas import serialize_prediction, serialize_prediction_summary
+from app.models.schemas import serialize_explanation, serialize_prediction, serialize_prediction_summary
 from app.repositories.prediction_repository import PredictionRepository
+from app.services import agronomy_service
+from app.services.ai_advisor_service import PROMPT_VERSION, AIAdvisorService
 from app.services.audit_service import AuditService
 from app.services.crop_service import CropService
 from app.services.prediction_service import PredictionService
-from app.services import agronomy_service
 from app.services.soil_service import CONFIDENCE_MODERATE, SoilService, confidence_band
 
 # Fields the weather lookup can supply, and how close a submitted value must
 # be to the fetched one to count as "from the weather service".
-WEATHER_SUPPLIED_FIELDS = ("temperature", "humidity")
+WEATHER_SUPPLIED_FIELDS = ("temperature", "humidity", "rainfall")
 _WEATHER_MATCH_TOLERANCE = 0.05
 _WEATHER_CONTEXT_MAX_AGE = timedelta(hours=6)
 
@@ -84,7 +86,7 @@ def _parse_iso(value: object) -> datetime | None:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 class RecommendationService:
@@ -147,28 +149,39 @@ class RecommendationService:
         weather service only when it equals the value this server fetched for
         the user recently (kept in their signed session).
         """
-        sources = {key: SOURCE_MANUAL for key in FEATURE_KEYS}
+        sources = dict.fromkeys(FEATURE_KEYS, SOURCE_MANUAL)
         if not isinstance(weather_context, dict):
             return sources, None
 
         observed_at = _parse_iso(weather_context.get("observed_at"))
         fetched_at = _parse_iso(weather_context.get("fetched_at"))
-        if fetched_at is None or datetime.now(timezone.utc) - fetched_at > _WEATHER_CONTEXT_MAX_AGE:
+        if fetched_at is None or datetime.now(UTC) - fetched_at > _WEATHER_CONTEXT_MAX_AGE:
             return sources, None
 
+        # A current-weather lookup supplies temperature and humidity; a climate
+        # lookup (multi-year averages) supplies rainfall as well.
+        source = SOURCE_CLIMATE_API if weather_context.get("source") == SOURCE_CLIMATE_API else SOURCE_WEATHER_API
         matched = False
         for key in WEATHER_SUPPLIED_FIELDS:
             fetched = weather_context.get(key)
-            if isinstance(fetched, (int, float)) and abs(inputs[key] - float(fetched)) <= _WEATHER_MATCH_TOLERANCE:
-                sources[key] = SOURCE_WEATHER_API
+            if (
+                isinstance(fetched, (int, float))
+                and not isinstance(fetched, bool)
+                and abs(inputs[key] - float(fetched)) <= _WEATHER_MATCH_TOLERANCE
+            ):
+                sources[key] = source
                 matched = True
         if not matched:
             return sources, None
-        return sources, {
+        details = {
             "location": str(weather_context.get("location", ""))[:100],
             "provider": str(weather_context.get("provider", ""))[:40],
             "observed_at": observed_at,
         }
+        if source == SOURCE_CLIMATE_API:
+            details["source"] = source
+            details["period"] = str(weather_context.get("period", ""))[:80]
+        return sources, details
 
     # ----------------------------------------------------------------- read
     def get_for_user(self, prediction_id: ObjectId, user_id: ObjectId) -> dict:
@@ -207,9 +220,78 @@ class RecommendationService:
     def delete_for_user(self, prediction_id: ObjectId, user_id: ObjectId) -> None:
         if not self._predictions.delete_for_user(prediction_id, user_id):
             raise NotFoundError("That analysis could not be found.")
-        self._audit.record(
-            "prediction.deleted", user_id=user_id, details={"prediction_id": str(prediction_id)}
+        self._audit.record("prediction.deleted", user_id=user_id, details={"prediction_id": str(prediction_id)})
+
+    # ---------------------------------------------------------- AI explain
+    def explain(
+        self, prediction_id: ObjectId, user_id: ObjectId, advisor: AIAdvisorService, *, refresh: bool = False
+    ) -> tuple[dict, bool]:
+        """Return a plain-language explanation of one analysis, and whether it came from the cache.
+
+        The explanation is generated once and stored on the analysis, so opening
+        the result again costs nothing. ``refresh`` asks for a new one.
+        """
+        document = self.get_for_user(prediction_id, user_id)
+        cached = document.get("ai_explanation")
+        if not refresh and isinstance(cached, dict) and cached.get("prompt_version") == PROMPT_VERSION:
+            return serialize_explanation(cached), True
+
+        description = self.describe(document)
+        crop = self._crops.get(document["recommended_crop"])
+        names = tuple(
+            name.strip()
+            for name in (crop.name, *crop.also_known_as.split(","), document["recommended_crop"])
+            if name and name.strip()
         )
+        explanation = advisor.explain(self.fact_sheet(document, description), names).to_document()
+        label = description["confidence_label"]
+        if label.startswith("Unreliable") and "unreliable" not in explanation["summary"].lower():
+            # Never let fluent prose hide a reliability warning the model skipped.
+            explanation["summary"] = (
+                f"Treat this result as unreliable ({label.split(': ', 1)[-1]}). " + explanation["summary"]
+            )
+        self._predictions.set_explanation(prediction_id, user_id, explanation)
+        self._audit.record(
+            "prediction.explained",
+            user_id=user_id,
+            details={"prediction_id": str(prediction_id), "model": explanation["model"]},
+        )
+        return serialize_explanation(explanation), False
+
+    def fact_sheet(self, document: dict, description: dict) -> dict:
+        """Everything the language model may use, built only from server-side data.
+
+        Contains no user-typed text (no names, emails or place names), so a
+        user cannot steer the prompt and no personal data leaves the server.
+        """
+        crop = self._crops.get(document["recommended_crop"])
+        inputs = document["inputs"]
+        readings = []
+        for key in FEATURE_KEYS:
+            spec = FEATURES_BY_KEY[key]
+            value = inputs.get(key)
+            low_high = crop.typical_ranges.get(key)
+            entry = {"reading": spec.label, "value": value, "unit": spec.unit or None}
+            if low_high and isinstance(value, (int, float)):
+                low, high = low_high
+                entry["typical_for_crop"] = [low, high]
+                entry["position"] = "below typical" if value < low else "above typical" if value > high else "typical"
+            readings.append(entry)
+        return {
+            "recommended_crop": crop.name,
+            "scientific_name": crop.scientific_name,
+            "crop_category": crop.category,
+            "growing_season": crop.season,
+            "model_confidence_percent": round((document.get("confidence") or 0) * 100),
+            "reliability": description["confidence_label"],
+            "alternatives": [
+                {"crop": alt["crop_name"], "confidence_percent": round(alt["probability"] * 100)}
+                for alt in description["alternatives"]
+            ],
+            "readings": readings,
+            "rainfall_scale_note": "Rainfall is the average for one month (yearly total divided by 12).",
+            "warnings": description["warnings"],
+        }
 
     # ------------------------------------------------------------- describe
     def describe(self, document: dict) -> dict:
@@ -232,6 +314,7 @@ class RecommendationService:
             band_key, band_label = "low", "Unreliable: unusual readings"
 
         violations = agronomy_service.check(document["recommended_crop"], inputs) if complete else []
+        rain = agronomy_service.rainfall_advice(document["recommended_crop"], inputs) if complete else None
         if violations and not unusual:
             band_key, band_label = "low", "Unreliable: outside the crop's limits"
 
@@ -245,15 +328,28 @@ class RecommendationService:
                 "crop": crop.to_dict(),
                 "soil_analysis": assessment.to_dict() if assessment else None,
                 "input_check": {"unusual_combination": bool(unusual)},
-                "agronomic_check": {"source": "FAO EcoCrop", "violations": violations},
-                "warnings": self._warnings(document, crop, assessment, bool(unusual), violations),
+                "agronomic_check": {"source": "FAO EcoCrop", "violations": violations, "rainfall": rain},
+                "warnings": self._warnings(document, crop, assessment, bool(unusual), violations, rain),
                 "limitations": list(LIMITATIONS),
+                "ai_explanation": (
+                    serialize_explanation(document["ai_explanation"])
+                    if isinstance(document.get("ai_explanation"), dict)
+                    and document["ai_explanation"].get("prompt_version") == PROMPT_VERSION
+                    else None
+                ),
             }
         )
         return payload
 
     @staticmethod
-    def _warnings(document: dict, crop, assessment, unusual: bool = False, violations: list | None = None) -> list[str]:
+    def _warnings(
+        document: dict,
+        crop,
+        assessment,
+        unusual: bool = False,
+        violations: list | None = None,
+        rain: dict | None = None,
+    ) -> list[str]:
         warnings: list[str] = []
         inputs = document["inputs"]
 
@@ -273,6 +369,20 @@ class RecommendationService:
                 "treat this recommendation as unreliable and compare the alternatives."
             )
 
+        if rain:
+            figures = f"{format_number(rain['monthly'])} mm a month is about {rain['annual']} mm a year"
+            if rain["direction"] == "below":
+                warnings.append(
+                    f"Rainfall of {figures}, less than the {format_number(rain['limit_low'])} mm a year FAO's "
+                    f"EcoCrop database gives as the minimum for rain-fed {crop.name.lower()}. It would need irrigation."
+                )
+            else:
+                warnings.append(
+                    f"Rainfall of {figures}, more than the {format_number(rain['limit_high'])} mm a year FAO's "
+                    f"EcoCrop database gives as the maximum for {crop.name.lower()}. Waterlogging is a risk; "
+                    "good drainage would be essential."
+                )
+
         for key in document.get("out_of_range_fields", []):
             spec = FEATURES_BY_KEY.get(key)
             if spec is None or not isinstance(inputs.get(key), (int, float)):
@@ -286,9 +396,7 @@ class RecommendationService:
 
         confidence = document.get("confidence")
         if confidence is None:
-            warnings.append(
-                "This analysis was saved before model confidence and alternative crops were recorded."
-            )
+            warnings.append("This analysis was saved before model confidence and alternative crops were recorded.")
         elif confidence < CONFIDENCE_MODERATE:
             warnings.append(
                 "The model does not strongly favour any single crop for these readings. Compare the "

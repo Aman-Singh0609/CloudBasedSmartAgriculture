@@ -151,7 +151,9 @@ def test_unknown_extra_fields_are_ignored():
     assert set(values) == {spec.key for spec in FEATURES}
 
 
-@pytest.mark.parametrize("raw,expected", [("12", 12.0), (" 6.5 ", 6.5), ("+4.25", 4.25), (".5", 0.5), ("5.", 5.0), (7, 7.0)])
+@pytest.mark.parametrize(
+    "raw,expected", [("12", 12.0), (" 6.5 ", 6.5), ("+4.25", 4.25), (".5", 0.5), ("5.", 5.0), (7, 7.0)]
+)
 def test_parse_number_accepts_plain_decimals(raw, expected):
     assert parse_number(raw) == expected
 
@@ -226,7 +228,12 @@ def test_good_password_is_accepted():
 
 # -------------------------------------------------------------------- signup
 def _signup(**overrides):
-    payload = {"name": "Asha Patel", "email": "Asha@Example.test", "password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}
+    payload = {
+        "name": "Asha Patel",
+        "email": "Asha@Example.test",
+        "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD,
+    }
     payload.update(overrides)
     return payload
 
@@ -290,21 +297,41 @@ def test_login_never_passes_through_unusable_credentials(payload):
 
 
 def test_new_password_validation():
-    assert validate_new_password({"password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}, email=None, name=None) == TEST_PASSWORD
+    assert (
+        validate_new_password({"password": TEST_PASSWORD, "confirm_password": TEST_PASSWORD}, email=None, name=None)
+        == TEST_PASSWORD
+    )
     with pytest.raises(ValidationError) as excinfo:
         validate_new_password({"password": TEST_PASSWORD, "confirm_password": "nope"}, email=None, name=None)
     assert "confirm_password" in excinfo.value.details
 
 
 # ---------------------------------------------------------------------- city
-@pytest.mark.parametrize("city", ["Pune", "New Delhi", "St. John's", "Rio de Janeiro, BR", "पुणे", "São Paulo", "  Pune  "])
+@pytest.mark.parametrize(
+    "city", ["Pune", "New Delhi", "St. John's", "Rio de Janeiro, BR", "पुणे", "São Paulo", "  Pune  "]
+)
 def test_valid_cities(city):
     assert validate_city(city) == " ".join(city.split())
 
 
 @pytest.mark.parametrize(
     "city",
-    ["", " ", "A", "x" * 81, "123", "Pune&appid=stolen", "Pune?units=imperial", "London; DROP", "<b>Pune</b>", "Pune\r\nHost: evil", None, 5, {"$gt": ""}, ["Pune"]],
+    [
+        "",
+        " ",
+        "A",
+        "x" * 81,
+        "123",
+        "Pune&appid=stolen",
+        "Pune?units=imperial",
+        "London; DROP",
+        "<b>Pune</b>",
+        "Pune\r\nHost: evil",
+        None,
+        5,
+        {"$gt": ""},
+        ["Pune"],
+    ],
 )
 def test_invalid_cities(city):
     with pytest.raises(ValidationError) as excinfo:

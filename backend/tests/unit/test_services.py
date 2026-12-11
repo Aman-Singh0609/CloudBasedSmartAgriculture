@@ -74,9 +74,23 @@ def test_prediction_does_not_depend_on_dict_order(prediction_service):
 
 def test_inputs_reach_the_model_in_its_training_column_order(prediction_service):
     """Guards against silently feeding, say, pH into the temperature column."""
-    assert list(prediction_service._model.feature_names_in_) == ["N", "P", "K", "temperature", "humidity", "ph", "rainfall"]
+    assert list(prediction_service._model.feature_names_in_) == [
+        "N",
+        "P",
+        "K",
+        "temperature",
+        "humidity",
+        "ph",
+        "rainfall",
+    ]
     assert prediction_service._feature_order == (
-        "nitrogen", "phosphorus", "potassium", "temperature", "humidity", "ph", "rainfall",
+        "nitrogen",
+        "phosphorus",
+        "potassium",
+        "temperature",
+        "humidity",
+        "ph",
+        "rainfall",
     )
 
 
@@ -119,19 +133,26 @@ def test_unusual_combinations_are_detected(prediction_service, crop_midpoints):
     # every crop's typical conditions are usual ...
     assert not any(prediction_service.is_unusual_combination(v) for v in crop_midpoints.values())
     # ... but each value being possible alone does not make a combination possible
-    odd = {"nitrogen": 5.0, "phosphorus": 140.0, "potassium": 200.0, "temperature": 10.0,
-           "humidity": 15.0, "ph": 9.5, "rainfall": 290.0}
+    odd = {
+        "nitrogen": 5.0,
+        "phosphorus": 140.0,
+        "potassium": 200.0,
+        "temperature": 10.0,
+        "humidity": 15.0,
+        "ph": 9.5,
+        "rainfall": 290.0,
+    }
     assert prediction_service.is_unusual_combination(odd)
 
 
 def test_random_inputs_are_mostly_flagged_and_real_rows_are_not(prediction_service):
-    import csv, random
+    import csv
+    import random
+
     rng = random.Random(7)
     specs = [FEATURES_BY_KEY[k] for k in prediction_service._feature_order]
     random_flags = [
-        prediction_service.is_unusual_combination(
-            {s.key: rng.uniform(s.model_min, s.model_max) for s in specs}
-        )
+        prediction_service.is_unusual_combination({s.key: rng.uniform(s.model_min, s.model_max) for s in specs})
         for _ in range(300)
     ]
     assert sum(random_flags) / 300 > 0.9
@@ -145,7 +166,9 @@ def test_random_inputs_are_mostly_flagged_and_real_rows_are_not(prediction_servi
 
 def test_confidence_is_better_calibrated_than_a_plain_forest(prediction_service):
     """Guards the property that motivated the blend: probabilities that mean something."""
-    import csv, random
+    import csv
+    import random
+
     rng = random.Random(11)
     path = BASE_DIR / "data" / "training" / "crop_recommendation.csv"
     with path.open(newline="", encoding="utf-8") as handle:
@@ -282,7 +305,9 @@ def test_weather_provider_failure(status):
     assert excinfo.value.status_code == 502
 
 
-@pytest.mark.parametrize("exception", [requests.Timeout("slow"), requests.ConnectTimeout("slow"), requests.ReadTimeout("slow")])
+@pytest.mark.parametrize(
+    "exception", [requests.Timeout("slow"), requests.ConnectTimeout("slow"), requests.ReadTimeout("slow")]
+)
 def test_weather_timeout(exception):
     service, _ = make_weather(exception)
     with pytest.raises(WeatherTimeoutError) as excinfo:
@@ -290,7 +315,9 @@ def test_weather_timeout(exception):
     assert excinfo.value.status_code == 504
 
 
-@pytest.mark.parametrize("exception", [requests.ConnectionError("down"), requests.exceptions.SSLError("tls"), requests.RequestException("x")])
+@pytest.mark.parametrize(
+    "exception", [requests.ConnectionError("down"), requests.exceptions.SSLError("tls"), requests.RequestException("x")]
+)
 def test_weather_network_failure(exception):
     service, _ = make_weather(exception)
     with pytest.raises(WeatherUnavailableError):
@@ -349,7 +376,9 @@ def test_weather_without_api_key_makes_no_request():
 
 def test_weather_api_key_never_reaches_logs_or_error_messages(caplog):
     """requests puts the full URL (with the key) in exception text; it must not be logged."""
-    leaky = requests.ConnectionError(f"HTTPSConnectionPool: Max retries exceeded with url: /weather?q=Pune&appid={API_KEY}")
+    leaky = requests.ConnectionError(
+        f"HTTPSConnectionPool: Max retries exceeded with url: /weather?q=Pune&appid={API_KEY}"
+    )
     service, _ = make_weather(leaky)
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(WeatherUnavailableError) as excinfo:
@@ -453,14 +482,33 @@ def test_smtp_failure_is_reported_without_leaking_details(monkeypatch, caplog):
 # =============================================================== logging
 @pytest.mark.parametrize(
     "key",
-    ["password", "Password", "new_password", "confirm_password", "secret_key", "api_key", "WEATHER_API_KEY", "appid",
-     "token", "csrf_token", "reset_token", "session", "cookie", "Authorization", "govt_id", "government_id", "aadhaar_number"],
+    [
+        "password",
+        "Password",
+        "new_password",
+        "confirm_password",
+        "secret_key",
+        "api_key",
+        "WEATHER_API_KEY",
+        "appid",
+        "token",
+        "csrf_token",
+        "reset_token",
+        "session",
+        "cookie",
+        "Authorization",
+        "govt_id",
+        "government_id",
+        "aadhaar_number",
+    ],
 )
 def test_sensitive_keys_are_recognised(key):
     assert is_sensitive_key(key)
 
 
-@pytest.mark.parametrize("key", ["email_hash", "user_id", "endpoint", "status", "duration_ms", "recommended_crop", "request_id"])
+@pytest.mark.parametrize(
+    "key", ["email_hash", "user_id", "endpoint", "status", "duration_ms", "recommended_crop", "request_id"]
+)
 def test_ordinary_keys_are_not_redacted(key):
     assert not is_sensitive_key(key)
 

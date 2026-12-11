@@ -90,7 +90,10 @@ def parse_number(raw: Any) -> float | None:
     if isinstance(raw, bool):
         return None
     if isinstance(raw, (int, float)):
-        value = float(raw)
+        try:
+            value = float(raw)
+        except OverflowError:  # a JSON integer hundreds of digits long
+            return None
     elif isinstance(raw, str):
         text = raw.strip()
         if not _DECIMAL_RE.match(text):
@@ -226,7 +229,7 @@ def validate_signup(payload: Mapping[str, Any]) -> dict[str, str]:
     if problem:
         errors["password"] = problem
     elif payload.get("confirm_password") != password:
-        errors["confirm_password"] = "The two passwords do not match."
+        errors["confirm_password"] = "The two passwords do not match."  # noqa: S105 - a field name
 
     if errors:
         raise ValidationError("Please correct the highlighted fields.", details=errors)
@@ -253,7 +256,7 @@ def validate_new_password(payload: Mapping[str, Any], *, email: str | None, name
     if problem:
         errors["password"] = problem
     elif payload.get("confirm_password") != password:
-        errors["confirm_password"] = "The two passwords do not match."
+        errors["confirm_password"] = "The two passwords do not match."  # noqa: S105 - a field name
     if errors:
         raise ValidationError("Please correct the highlighted fields.", details=errors)
     return password

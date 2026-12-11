@@ -37,6 +37,7 @@ class Mailer:
     """Base mailer: delivery is not available."""
 
     can_send = False
+    deliver_in_background = False
 
     def send(self, message: OutgoingEmail) -> None:
         raise MailDeliveryError("mail delivery is disabled")
@@ -75,6 +76,10 @@ class MemoryMailer(Mailer):
 
 class SmtpMailer(Mailer):
     can_send = True
+    # Talking to a mail server takes seconds. Done inside the request, that
+    # delay would show which email addresses have an account, so callers hand
+    # the message to a background thread instead.
+    deliver_in_background = True
 
     def __init__(
         self,

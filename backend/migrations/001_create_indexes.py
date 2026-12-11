@@ -76,7 +76,9 @@ def plan(db) -> dict:
     missing = []
     for collection, definitions in INDEXES.items():
         existing = set(db[collection].index_information())
-        missing += [f"{collection}.{options['name']}" for _keys, options in definitions if options["name"] not in existing]
+        missing += [
+            f"{collection}.{options['name']}" for _keys, options in definitions if options["name"] not in existing
+        ]
     return {
         "affected_documents": 0,
         "indexes_to_create": missing,

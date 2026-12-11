@@ -9,21 +9,29 @@ const AuthContext = createContext(null);
  *
  * status: "loading" (asking the server), "ready", or "error" (server unreachable)
  */
+async function fetchSession() {
+  try {
+    const data = await api.me();
+    return { status: "ready", user: data.authenticated ? data.user : null, error: null };
+  } catch (error) {
+    return { status: "error", user: null, error };
+  }
+}
+
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ status: "loading", user: null, error: null });
 
-  const refresh = useCallback(async () => {
-    try {
-      const data = await api.me();
-      setState({ status: "ready", user: data.authenticated ? data.user : null, error: null });
-    } catch (error) {
-      setState({ status: "error", user: null, error });
-    }
-  }, []);
+  const refresh = useCallback(() => fetchSession().then(setState), []);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let active = true;
+    fetchSession().then((next) => {
+      if (active) setState(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     // Any API call that finds the session gone signs the UI out too.

@@ -7,7 +7,7 @@ is set. Tests marked ``real_mongo`` check behaviour only a real server has
 
 import gzip
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from bson import ObjectId
@@ -28,14 +28,24 @@ from migrations.runner import (
 from scripts import api_stats, backup_database, migrate, restore_database
 from tests.conftest import assert_success, predict_json, register_and_login
 
-NOW = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
+# Relative to today: the log collections have TTL indexes, so rows stamped with
+# a fixed calendar date would silently expire once that date is far enough back.
+NOW = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 
 
 def _prediction(user_id, minutes=0, **extra):
     document = {
         "schema_version": 2,
         "user_id": user_id,
-        "inputs": {"nitrogen": 90.0, "phosphorus": 42.0, "potassium": 43.0, "temperature": 20.8, "humidity": 82.0, "ph": 6.5, "rainfall": 202.9},
+        "inputs": {
+            "nitrogen": 90.0,
+            "phosphorus": 42.0,
+            "potassium": 43.0,
+            "temperature": 20.8,
+            "humidity": 82.0,
+            "ph": 6.5,
+            "rainfall": 202.9,
+        },
         "recommended_crop": "rice",
         "confidence": 0.9,
         "alternatives": [],
@@ -108,9 +118,15 @@ def test_frequent_queries_use_an_index_not_a_collection_scan(db, collection, que
 @pytest.mark.real_mongo
 def test_history_page_query_examines_only_the_users_documents(db):
     mine, other = ObjectId(), ObjectId()
-    db["predictions"].insert_many([_prediction(mine, i) for i in range(5)] + [_prediction(other, i) for i in range(200)])
+    db["predictions"].insert_many(
+        [_prediction(mine, i) for i in range(5)] + [_prediction(other, i) for i in range(200)]
+    )
     stats = (
-        db["predictions"].find({"user_id": mine}).sort([("created_at", -1), ("_id", -1)]).limit(10).explain()["executionStats"]
+        db["predictions"]
+        .find({"user_id": mine})
+        .sort([("created_at", -1), ("_id", -1)])
+        .limit(10)
+        .explain()["executionStats"]
     )
     assert stats["nReturned"] == 5
     assert stats["totalDocsExamined"] == 5
@@ -173,8 +189,15 @@ def test_prediction_repository_scopes_everything_by_owner(db):
 def test_prediction_repository_create(db):
     predictions = PredictionRepository(lambda: db)
     document = predictions.create(
-        user_id=ObjectId(), inputs={"ph": 6.5}, input_sources={"ph": "manual"}, weather=None,
-        recommended_crop="rice", confidence=0.9, alternatives=[], out_of_range_fields=[], model={"n": 1},
+        user_id=ObjectId(),
+        inputs={"ph": 6.5},
+        input_sources={"ph": "manual"},
+        weather=None,
+        recommended_crop="rice",
+        confidence=0.9,
+        alternatives=[],
+        out_of_range_fields=[],
+        model={"n": 1},
     )
     stored = db["predictions"].find_one({"_id": document["_id"]})
     assert stored["schema_version"] == 2 and stored["created_at"].tzinfo is not None
@@ -183,7 +206,7 @@ def test_prediction_repository_create(db):
 def test_password_reset_repository(db):
     tokens = PasswordResetRepository(lambda: db)
     user = ObjectId()
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     tokens.create(user_id=user, token_hash="a" * 64, expires_at=future)
     tokens.create(user_id=user, token_hash="b" * 64, expires_at=future)  # replaces the first
     assert tokens.find_valid("a" * 64) is None
@@ -191,7 +214,7 @@ def test_password_reset_repository(db):
     assert tokens.consume("b" * 64)["user_id"] == user
     assert tokens.consume("b" * 64) is None
 
-    tokens.create(user_id=user, token_hash="c" * 64, expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+    tokens.create(user_id=user, token_hash="c" * 64, expires_at=datetime.now(UTC) - timedelta(seconds=1))
     assert tokens.find_valid("c" * 64) is None and tokens.consume("c" * 64) is None
 
 
@@ -222,7 +245,10 @@ def test_migrations_are_discovered_in_order():
     migrations = discover()
     assert [m.version for m in migrations] == [1, 2, 3, 4]
     assert [m.name for m in migrations] == [
-        "001_create_indexes", "002_normalize_users", "003_prediction_metadata", "004_remove_government_ids",
+        "001_create_indexes",
+        "002_normalize_users",
+        "003_prediction_metadata",
+        "004_remove_government_ids",
     ]
     assert [m.reversible for m in migrations] == [True, True, True, False]
     assert all(m.description for m in migrations)
@@ -232,7 +258,12 @@ def test_fresh_database_upgrade_records_history(raw_db):
     runner = MigrationRunner(raw_db)
     assert [m.version for m in runner.pending()] == [1, 2, 3, 4]
     results = runner.upgrade()
-    assert [(r["version"], r["status"]) for r in results] == [(1, "applied"), (2, "applied"), (3, "applied"), (4, "applied")]
+    assert [(r["version"], r["status"]) for r in results] == [
+        (1, "applied"),
+        (2, "applied"),
+        (3, "applied"),
+        (4, "applied"),
+    ]
     assert runner.pending() == []
 
     history = list(raw_db["migration_history"].find({"version": {"$gt": 0}}).sort("version", 1))
@@ -279,17 +310,21 @@ def test_dry_run_changes_nothing(raw_db):
 
 def _legacy_database(raw_db):
     """Data shaped the way the original application wrote it."""
-    user_id = raw_db["users"].insert_one(
-        {
-            "name": "Legacy Farmer",
-            "email": "  Legacy@Example.TEST ",
-            "password": "scrypt:legacy-hash",
-            "govt_id_type": "aadhaar",
-            "govt_id": "1234-5678-9012",
-            "phone": "9999999999",
-            "created_at": datetime(2025, 7, 1),
-        }
-    ).inserted_id
+    user_id = (
+        raw_db["users"]
+        .insert_one(
+            {
+                "name": "Legacy Farmer",
+                "email": "  Legacy@Example.TEST ",
+                "password": "scrypt:legacy-hash",
+                "govt_id_type": "aadhaar",
+                "govt_id": "1234-5678-9012",
+                "phone": "9999999999",
+                "created_at": datetime(2025, 7, 1),
+            }
+        )
+        .inserted_id
+    )
     raw_db["predictions"].insert_one(
         {
             "user_id": str(user_id),
@@ -314,7 +349,15 @@ def test_legacy_users_and_predictions_are_upgraded(raw_db):
 
     prediction = raw_db["predictions"].find_one({})
     assert prediction["user_id"] == user_id and isinstance(prediction["user_id"], ObjectId)
-    assert prediction["inputs"] == {"nitrogen": 90.0, "phosphorus": 42.0, "potassium": 43.0, "temperature": 20.8, "humidity": 82.0, "ph": 6.5, "rainfall": 202.9}
+    assert prediction["inputs"] == {
+        "nitrogen": 90.0,
+        "phosphorus": 42.0,
+        "potassium": 43.0,
+        "temperature": 20.8,
+        "humidity": 82.0,
+        "ph": 6.5,
+        "rainfall": 202.9,
+    }
     assert prediction["schema_version"] == 2 and "timestamp" not in prediction
     assert prediction["created_at"].replace(tzinfo=None) == datetime(2025, 7, 2)
     assert prediction["confidence"] is None and prediction["alternatives"] == []
@@ -325,12 +368,31 @@ def test_upgraded_legacy_data_works_through_the_api(app_factory, mongo_client, d
     from werkzeug.security import generate_password_hash
 
     raw = mongo_client[db_name]
-    user_id = raw["users"].insert_one({"name": "Legacy Farmer", "email": "Legacy@Example.TEST", "password": generate_password_hash("Old-Passw0rd-Here")}).inserted_id
-    raw["predictions"].insert_one({"user_id": str(user_id), "inputs": {"N": 90, "P": 42, "K": 43, "temp": 20.8, "hum": 82, "ph": 6.5, "rain": 202.9}, "recommended_crop": "rice", "timestamp": datetime(2025, 7, 2)})
+    user_id = (
+        raw["users"]
+        .insert_one(
+            {
+                "name": "Legacy Farmer",
+                "email": "Legacy@Example.TEST",
+                "password": generate_password_hash("Old-Passw0rd-Here"),
+            }
+        )
+        .inserted_id
+    )
+    raw["predictions"].insert_one(
+        {
+            "user_id": str(user_id),
+            "inputs": {"N": 90, "P": 42, "K": 43, "temp": 20.8, "hum": 82, "ph": 6.5, "rain": 202.9},
+            "recommended_crop": "rice",
+            "timestamp": datetime(2025, 7, 2),
+        }
+    )
 
     app = app_factory(db_name=db_name)  # AUTO_MIGRATE applies 001-004 on startup
     client = app.test_client()
-    assert_success(client.post("/api/auth/login", json={"email": "legacy@example.test", "password": "Old-Passw0rd-Here"}))
+    assert_success(
+        client.post("/api/auth/login", json={"email": "legacy@example.test", "password": "Old-Passw0rd-Here"})
+    )
     items = assert_success(client.get("/api/predictions"))["items"]
     assert len(items) == 1 and items[0]["confidence"] is None
     detail = assert_success(client.get(f"/api/predictions/{items[0]['id']}"))
@@ -338,7 +400,9 @@ def test_upgraded_legacy_data_works_through_the_api(app_factory, mongo_client, d
 
 
 def test_email_collision_aborts_normalisation_without_changing_data(raw_db):
-    raw_db["users"].insert_many([{"email": "Same@Example.test", "password": "a"}, {"email": "same@example.test", "password": "b"}])
+    raw_db["users"].insert_many(
+        [{"email": "Same@Example.test", "password": "a"}, {"email": "same@example.test", "password": "b"}]
+    )
     runner = MigrationRunner(raw_db)
     with pytest.raises(MigrationError, match="would be shared by more than one account"):
         runner.upgrade()
@@ -360,7 +424,12 @@ def test_irreversible_migration_is_blocked_until_explicitly_allowed(raw_db):
     user_id = _legacy_database(raw_db)
     runner = MigrationRunner(raw_db)
     results = runner.upgrade()
-    assert [(r["version"], r["status"]) for r in results] == [(1, "applied"), (2, "applied"), (3, "applied"), (4, "blocked")]
+    assert [(r["version"], r["status"]) for r in results] == [
+        (1, "applied"),
+        (2, "applied"),
+        (3, "applied"),
+        (4, "blocked"),
+    ]
     assert "cannot be undone" in results[-1]["reason"] and results[-1]["plan"]["affected_documents"] == 1
     assert raw_db["users"].find_one({"_id": user_id})["govt_id"] == "1234-5678-9012"
     assert [m.version for m in runner.pending()] == [4]
@@ -374,7 +443,7 @@ def test_irreversible_migration_is_blocked_until_explicitly_allowed(raw_db):
 
 def test_irreversible_migration_runs_freely_when_there_is_nothing_to_destroy(raw_db):
     results = MigrationRunner(raw_db).upgrade()
-    assert results[-1] ["status"] == "applied" and results[-1]["summary"]["users_updated"] == 0
+    assert results[-1]["status"] == "applied" and results[-1]["summary"]["users_updated"] == 0
 
 
 def test_rollback_restores_the_legacy_shape(raw_db):
@@ -382,14 +451,26 @@ def test_rollback_restores_the_legacy_shape(raw_db):
     runner = MigrationRunner(raw_db)
     runner.upgrade(target=3)
     results = runner.downgrade(target=0)
-    assert [(r["version"], r["status"]) for r in results] == [(3, "rolled_back"), (2, "rolled_back"), (1, "rolled_back")]
+    assert [(r["version"], r["status"]) for r in results] == [
+        (3, "rolled_back"),
+        (2, "rolled_back"),
+        (1, "rolled_back"),
+    ]
 
     user = raw_db["users"].find_one({"_id": user_id})
     assert user["email"] == "  Legacy@Example.TEST " and user["password"] == "scrypt:legacy-hash"
     assert "password_hash" not in user and "_legacy" not in user
     prediction = raw_db["predictions"].find_one({})
     assert prediction["user_id"] == str(user_id)
-    assert prediction["inputs"] == {"N": 90.0, "P": 42.0, "K": 43.0, "temp": 20.8, "hum": 82.0, "ph": 6.5, "rain": 202.9}
+    assert prediction["inputs"] == {
+        "N": 90.0,
+        "P": 42.0,
+        "K": 43.0,
+        "temp": 20.8,
+        "hum": 82.0,
+        "ph": 6.5,
+        "rain": 202.9,
+    }
     assert "schema_version" not in prediction and "timestamp" in prediction
     assert "uniq_email" not in raw_db["users"].index_information()
 
@@ -428,9 +509,13 @@ def test_a_failing_migration_stops_the_run_and_is_recorded(raw_db):
     def explode(_db):
         raise ValueError("boom")
 
-    ok = Migration(1, "001_ok", "fine", True, lambda db: {"affected_documents": 0}, lambda db: {"done": 1}, lambda db: {})
+    ok = Migration(
+        1, "001_ok", "fine", True, lambda db: {"affected_documents": 0}, lambda db: {"done": 1}, lambda db: {}
+    )
     bad = Migration(2, "002_bad", "fails", True, lambda db: {"affected_documents": 0}, explode, lambda db: {})
-    never = Migration(3, "003_never", "not reached", True, lambda db: {"affected_documents": 0}, lambda db: {"done": 1}, lambda db: {})
+    never = Migration(
+        3, "003_never", "not reached", True, lambda db: {"affected_documents": 0}, lambda db: {"done": 1}, lambda db: {}
+    )
     runner = MigrationRunner(raw_db, [ok, bad, never])
     with pytest.raises(MigrationError, match="002_bad"):
         runner.upgrade()
@@ -500,9 +585,17 @@ def test_backup_creates_files_manifest_and_metadata(backups, populated, tmp_path
 
     directory = tmp_path / "bk" / metadata["backup_id"]
     assert str(directory.resolve()) == metadata["location"]
-    assert sorted(p.name for p in directory.iterdir()) == ["audit_logs.jsonl.gz", "manifest.json", "migration_history.jsonl.gz", "predictions.jsonl.gz", "users.jsonl.gz"]
+    assert sorted(p.name for p in directory.iterdir()) == [
+        "audit_logs.jsonl.gz",
+        "manifest.json",
+        "migration_history.jsonl.gz",
+        "predictions.jsonl.gz",
+        "users.jsonl.gz",
+    ]
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["backup_id"] == metadata["backup_id"] and manifest["total_documents"] == sum(metadata["record_counts"].values())
+    assert manifest["backup_id"] == metadata["backup_id"] and manifest["total_documents"] == sum(
+        metadata["record_counts"].values()
+    )
     assert {index["name"] for index in manifest["collections"]["users"]["indexes"]} == {"uniq_email"}
     assert manifest["collections"]["users"]["indexes"][0]["unique"] is True
 
@@ -520,7 +613,9 @@ def test_backups_never_overwrite_each_other(backups, tmp_path):
     second = backups.create_backup()
     assert first["backup_id"] != second["backup_id"]
     assert len([p for p in (tmp_path / "bk").iterdir() if p.is_dir()]) == 2
-    assert [b["backup_id"] for b in backups.list_backups()][:2] == sorted([first["backup_id"], second["backup_id"]], reverse=True) or len(backups.list_backups()) == 2
+    assert [b["backup_id"] for b in backups.list_backups()][:2] == sorted(
+        [first["backup_id"], second["backup_id"]], reverse=True
+    ) or len(backups.list_backups()) == 2
 
 
 def test_restore_into_an_empty_database_reproduces_the_data_exactly(backups, populated, mongo_client, tmp_path):
@@ -588,7 +683,14 @@ def test_tampered_manifest_is_detected(backups, tmp_path):
         backups.verify_backup(manifest_path.parent)
 
 
-@pytest.mark.parametrize("mutate", [lambda d: (d / "manifest.json").unlink(), lambda d: (d / "predictions.jsonl.gz").unlink(), lambda d: (d / "manifest.json").write_text("{broken", encoding="utf-8")])
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: (d / "manifest.json").unlink(),
+        lambda d: (d / "predictions.jsonl.gz").unlink(),
+        lambda d: (d / "manifest.json").write_text("{broken", encoding="utf-8"),
+    ],
+)
 def test_incomplete_backups_are_rejected(backups, tmp_path, mutate):
     metadata = backups.create_backup()
     directory = tmp_path / "bk" / metadata["backup_id"]
@@ -648,20 +750,42 @@ def test_backup_and_restore_cli(populated, tmp_path, capsys):
     # No confirmation, wrong confirmation, and non-empty target are all refused.
     assert restore_database.main(["--backup-id", backup_id], db=populated, backup_dir=backup_dir) == 1
     assert "not confirmed" in capsys.readouterr().err
-    assert restore_database.main(["--backup-id", backup_id, "--confirm", "wrong_name"], db=populated, backup_dir=backup_dir) == 1
-    assert restore_database.main(["--backup-id", backup_id, "--confirm", populated.name], db=populated, backup_dir=backup_dir) == 1
+    assert (
+        restore_database.main(
+            ["--backup-id", backup_id, "--confirm", "wrong_name"], db=populated, backup_dir=backup_dir
+        )
+        == 1
+    )
+    assert (
+        restore_database.main(
+            ["--backup-id", backup_id, "--confirm", populated.name], db=populated, backup_dir=backup_dir
+        )
+        == 1
+    )
     assert "already contain data" in capsys.readouterr().err
     assert populated["users"].find_one({"email": "asha@example.test"})["name"] == "Changed"
     assert populated["audit_logs"].count_documents({"event": "restore.failed"}) == 1
 
-    assert restore_database.main(["--backup-id", backup_id, "--confirm", populated.name, "--drop-existing"], db=populated, backup_dir=backup_dir) == 0
+    assert (
+        restore_database.main(
+            ["--backup-id", backup_id, "--confirm", populated.name, "--drop-existing"],
+            db=populated,
+            backup_dir=backup_dir,
+        )
+        == 0
+    )
     assert "Safety backup of current data created" in capsys.readouterr().out
     assert populated["users"].find_one({"email": "asha@example.test"})["name"] == "Asha Patel"
     assert populated["backups"].count_documents({"status": "completed"}) == 2  # original + safety backup
     # The audit log itself was restored, then the outcome of this restore was appended.
     assert populated["audit_logs"].count_documents({"event": "restore.completed"}) == 1
 
-    assert restore_database.main(["--backup-id", "does-not-exist", "--confirm", populated.name], db=populated, backup_dir=backup_dir) == 1
+    assert (
+        restore_database.main(
+            ["--backup-id", "does-not-exist", "--confirm", populated.name], db=populated, backup_dir=backup_dir
+        )
+        == 1
+    )
 
 
 def test_backup_never_exposes_secrets_in_metadata(backups, populated):

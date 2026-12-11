@@ -194,8 +194,11 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(exc: Exception):
-        logger.exception(
+        # Error handlers may run outside the ``except`` block, so the exception
+        # is passed explicitly to keep its traceback in the log.
+        logger.error(
             "unhandled exception",
+            exc_info=exc,
             extra={"event": "unhandled_exception", "error_type": type(exc).__name__, "path": request.path},
         )
         audit = app.extensions.get("audit")

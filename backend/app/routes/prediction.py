@@ -38,7 +38,7 @@ def _pagination(page: int, per_page: int, total: int) -> dict:
 
 @bp.post("")
 @login_required
-@limiter.limit("30 per minute", key_func=rate_limit_user_key)
+@limiter.limit("30 per minute;500 per day", key_func=rate_limit_user_key)
 def create():
     """Validate the seven readings, run the model and save the analysis."""
     inputs, out_of_range = validate_prediction_inputs(request_payload())
@@ -48,9 +48,7 @@ def create():
         out_of_range_fields=out_of_range,
         weather_context=session.get(SESSION_WEATHER),
     )
-    response, status = success_response(
-        _recommendation().describe(document), "Prediction generated successfully", 201
-    )
+    response, status = success_response(_recommendation().describe(document), "Prediction generated successfully", 201)
     response.headers["Location"] = url_for("predictions.detail", prediction_id=str(document["_id"]))
     return response, status
 
@@ -80,6 +78,26 @@ def trends():
 def detail(prediction_id: str):
     document = _recommendation().get_for_user(parse_object_id(prediction_id), g.current_user.id)
     return success_response(_recommendation().describe(document), "Prediction retrieved successfully")
+
+
+@bp.post("/<prediction_id>/explanation")
+@login_required
+@limiter.limit("6 per minute;40 per day", key_func=rate_limit_user_key)
+def explanation(prediction_id: str):
+    """Plain-language explanation of one analysis by a language model (cached on the record).
+
+    Body (optional): ``{"refresh": true}`` to replace a cached explanation.
+    """
+    refresh = bool(request_payload().get("refresh") is True) if request.content_length else False
+    services = current_app.extensions["services"]
+    data, cached = _recommendation().explain(
+        parse_object_id(prediction_id), g.current_user.id, services.ai_advisor, refresh=refresh
+    )
+    return success_response(
+        {"explanation": data, "cached": cached},
+        "Explanation retrieved" if cached else "Explanation generated",
+        200 if cached else 201,
+    )
 
 
 @bp.delete("/<prediction_id>")
